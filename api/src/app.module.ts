@@ -5,7 +5,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { GenresModule } from './genres/genres.module';
 
 @Module({
-  imports: [GenresModule],
+  imports: [PrismaModule, GenresModule],
   controllers: [AppController],
   providers: [AppService],
 })
