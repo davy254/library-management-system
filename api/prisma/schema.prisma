@@ -24,6 +24,7 @@ model User {
   role      Role     @default(PATRON)
   createdAt DateTime @default(now())
   reviews   Review[]
+  password  String
 }
 
 model Genre {
@@ -39,6 +40,7 @@ model Book {
   isbn          String?  @unique
   publishedYear Int?
   createdAt     DateTime @default(now())
+  totalCopies   Int      @default(1)
 
   genreId Int
   genre   Genre    @relation(fields: [genreId], references: [id])
