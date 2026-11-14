@@ -760,7 +760,8 @@ export const UserScalarFieldEnum = {
   email: 'email',
   name: 'name',
   role: 'role',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  password: 'password'
 } as const
 
 export type UserScalarFieldEnum = (typeof UserScalarFieldEnum)[keyof typeof UserScalarFieldEnum]
@@ -781,6 +782,7 @@ export const BookScalarFieldEnum = {
   isbn: 'isbn',
   publishedYear: 'publishedYear',
   createdAt: 'createdAt',
+  totalCopies: 'totalCopies',
   genreId: 'genreId'
 } as const
 
