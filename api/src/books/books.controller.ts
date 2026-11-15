@@ -1,3 +1,8 @@
+import { UseGuards } from '@nestjs/common';
+import { Role } from '../generated/prisma/client';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import {
   Body,
   Controller,
@@ -19,6 +24,8 @@ export class BooksController {
   constructor(private readonly booksService: BooksService) {}
 
   @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.LIBRARIAN)
   create(@Body() dto: CreateBookDto) {
     return this.booksService.create(dto);
   }
@@ -39,11 +46,15 @@ export class BooksController {
   }
 
   @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.LIBRARIAN)
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateBookDto) {
     return this.booksService.update(id, dto);
   }
 
   @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.LIBRARIAN)
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.booksService.remove(id);
   }
