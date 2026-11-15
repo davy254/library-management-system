@@ -76,3 +76,29 @@ place instead of in every book.
 `@@unique([bookId, userId])` limits each user to one review per book, and
 deleting a book or user also deletes their reviews. The 1 to 5 rating range is
 not enforced by the schema, so it needs to be validated in the API.
+
+## API Overview
+
+Public routes need no token. Routes marked **Librarian** need a `Authorization: Bearer <token>` header from a LIBRARIAN account.
+
+| Method | Route | Access |
+|---|---|---|
+| POST | `/auth/register` | Public (creates a PATRON) |
+| POST | `/auth/login` | Public (rate limited: 5/min) |
+| GET | `/users/profile` | Logged in |
+| GET | `/genres`, `/genres/:id` | Public |
+| POST, PATCH, DELETE | `/genres`, `/genres/:id` | Librarian |
+| GET | `/books` (`genreId`, `search`, `page`, `limit`) | Public |
+| GET | `/books/:id` | Public |
+| POST, PATCH, DELETE | `/books`, `/books/:id` | Librarian |
+
+### Auth decisions
+
+- Passwords are hashed with bcrypt before saving, and the hash is never returned in a response.
+- Login returns a JWT that expires after one hour. The token carries the user's role.
+- Registration always creates a `PATRON`. A librarian account is created by changing the `role` value in the database, so nobody can promote themselves through the public API.
+- Role changes only apply after the user logs in again, because the role is stored in the token.
+
+### Trying it out
+
+Import `docs/postman_collection.json` into Postman. Run **Login** first; its test script saves the token for the other requests.
