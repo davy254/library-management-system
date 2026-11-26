@@ -160,3 +160,18 @@ All requests go through a shared axios instance in `client/src/api/client.js`. I
 | `BookCard` | Displays one book (genre, title, author, year, copies) and links to its detail page. Receives the book as a `book` prop and does no data fetching itself. |
 
 The card handles optional data: if a book has no published year or genre, the card still renders cleanly.
+
+| `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
+
+### Data fetching and UI states
+
+`BookGrid` loads books with `useEffect`, re-fetching whenever `genreId` or `search` changes. Each request is cancelled with an `AbortController` when a newer one starts, so a slow earlier response can never overwrite newer results.
+
+| State | What the user sees |
+|---|---|
+| Loading | A loading message while the request is in flight |
+| Error | A message that depends on the failure (server error or unreachable server) and a **Try again** button |
+| Empty | "No books match your search." when filters are active, or "The catalog is empty." |
+| Success | A responsive grid (1, 2 or 3 columns) of book cards, keyed by book id |
+
+The API paginates results (default 10 per page), so the client requests the maximum page size of 100.
