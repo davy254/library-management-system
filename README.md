@@ -165,6 +165,7 @@ The card handles optional data: if a book has no published year or genre, the ca
 | `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
 | `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
 | `BookDetail` (page) | Reads `id` from the URL with `useParams()`, fetches `GET /books/:id` and shows the full record: genre, title, author, published year, ISBN, copies and date added. |
+| `SortControl` | Dropdown for ordering the catalog by title or author, ascending or descending. A controlled component whose options come from `client/src/utils/sorting.js`. |
 
 ### Book detail page
 
@@ -207,3 +208,11 @@ The API paginates results (default 10 per page), so the client requests the maxi
 Keeping this state in their common parent ("lifting state up") means the grid and the controls can never disagree. Both filters are sent to the API as query parameters (`genreId`, `search`) and combined server-side.
 
 Known limitation: filters live in component state, so they reset when navigating to a book and back.
+
+### Sorting (stretch)
+
+Sorting happens **in the browser**: `BookGrid` already loads the full result set (up to the API's page-size maximum of 100), so changing the sort re-orders the loaded books without a new request. `sortBooks()` in `client/src/utils/sorting.js` sorts a copy of the array (never the React state itself), compares text with `localeCompare` so capitalization and accents are handled, and breaks ties by title.
+
+Known limitations:
+- If the catalog grew beyond one page of results, sorting would need to move to the server (a `sortBy` query parameter), otherwise it would only order the current page.
+- Authors are stored as a single "First Last" string, so author sorting orders by first name.

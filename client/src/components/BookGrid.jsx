@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 import api from '../api/client'
 import BookCard from './BookCard'
+import { sortBooks } from '../utils/sorting'
 
 const PAGE_LIMIT = 100
 
-function BookGrid({ genreId, search }) {
+function BookGrid({ genreId, search, sortBy = 'title-asc' }) {
   const [books, setBooks] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -83,13 +84,15 @@ function BookGrid({ genreId, search }) {
     )
   }
 
+  const sortedBooks = sortBooks(books, sortBy)
+
   return (
     <>
       <p className="mb-4 text-sm text-slate-500">
         {total} {total === 1 ? 'book' : 'books'}
       </p>
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {books.map((book) => (
+        {sortedBooks.map((book) => (
           <BookCard key={book.id} book={book} />
         ))}
       </div>
