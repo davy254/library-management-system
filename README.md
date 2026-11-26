@@ -162,6 +162,7 @@ All requests go through a shared axios instance in `client/src/api/client.js`. I
 The card handles optional data: if a book has no published year or genre, the card still renders cleanly.
 
 | `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
+| `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
 
 ### Data fetching and UI states
 
@@ -175,3 +176,7 @@ The card handles optional data: if a book has no published year or genre, the ca
 | Success | A responsive grid (1, 2 or 3 columns) of book cards, keyed by book id |
 
 The API paginates results (default 10 per page), so the client requests the maximum page size of 100.
+
+### Debounced search
+
+`SearchBar` keeps the typed text in its own state so the input stays responsive, and reports it to the parent only after the user stops typing. It does this with `setTimeout` inside a `useEffect`; the effect's cleanup function calls `clearTimeout`, so each new keystroke cancels the previous pending timer. This avoids a request on every keystroke and prevents flickering results. The search matches book titles or authors (case-insensitive) on the backend.
