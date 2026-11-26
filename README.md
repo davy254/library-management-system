@@ -163,6 +163,7 @@ The card handles optional data: if a book has no published year or genre, the ca
 
 | `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
 | `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
+| `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
 
 ### Data fetching and UI states
 
@@ -180,3 +181,15 @@ The API paginates results (default 10 per page), so the client requests the maxi
 ### Debounced search
 
 `SearchBar` keeps the typed text in its own state so the input stays responsive, and reports it to the parent only after the user stops typing. It does this with `setTimeout` inside a `useEffect`; the effect's cleanup function calls `clearTimeout`, so each new keystroke cancels the previous pending timer. This avoids a request on every keystroke and prevents flickering results. The search matches book titles or authors (case-insensitive) on the backend.
+
+### State management
+
+`HomePage` owns the shared filter state (`search` and `genreId`) and composes the three pieces of the catalog:
+
+- `SearchBar` reports the debounced search text up through `onSearch`
+- `GenreFilter` reports the selected genre up through `onChange`
+- `BookGrid` receives both values as props and re-fetches `GET /books` when either changes
+
+Keeping this state in their common parent ("lifting state up") means the grid and the controls can never disagree. Both filters are sent to the API as query parameters (`genreId`, `search`) and combined server-side.
+
+Known limitation: filters live in component state, so they reset when navigating to a book and back.
