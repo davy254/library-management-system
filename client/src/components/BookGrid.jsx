@@ -1,3 +1,4 @@
+import BookCardSkeleton from './BookCardSkeleton'
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import api from '../api/client'
@@ -47,9 +48,18 @@ function BookGrid({ genreId, search, sortBy = 'title-asc' }) {
   }, [genreId, search, attempt])
 
   if (loading) {
-    return <p className="py-12 text-center text-slate-500">Loading books…</p>
+    return (
+      <div role="status" aria-live="polite" aria-busy="true">
+        <span className="sr-only">Loading books…</span>
+        <div className="mb-4 h-4 w-20 rounded bg-slate-200 motion-safe:animate-pulse" />
+        <div className="grid grid-cols-1 gap-6 motion-safe:animate-pulse sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }, (_, index) => (
+            <BookCardSkeleton key={index} />
+          ))}
+        </div>
+      </div>
+    )
   }
-
   if (error) {
     return (
       <div

@@ -166,6 +166,7 @@ The card handles optional data: if a book has no published year or genre, the ca
 | `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
 | `BookDetail` (page) | Reads `id` from the URL with `useParams()`, fetches `GET /books/:id` and shows the full record: genre, title, author, published year, ISBN, copies and date added. |
 | `SortControl` | Dropdown for ordering the catalog by title or author, ascending or descending. A controlled component whose options come from `client/src/utils/sorting.js`. |
+| `BookCardSkeleton` | Grey placeholder with the same layout and dimensions as `BookCard`, shown while books load. |
 
 ### Book detail page
 
@@ -216,3 +217,11 @@ Sorting happens **in the browser**: `BookGrid` already loads the full result set
 Known limitations:
 - If the catalog grew beyond one page of results, sorting would need to move to the server (a `sortBy` query parameter), otherwise it would only order the current page.
 - Authors are stored as a single "First Last" string, so author sorting orders by first name.
+
+### Skeleton loading (stretch)
+
+While data loads, `BookGrid` and `BookDetail` show **skeleton placeholders** instead of a plain "Loading…" message. The skeletons copy the layout and size of the real content, so nothing jumps when the data arrives, and they make the wait feel shorter.
+
+Accessibility:
+- Placeholder shapes are hidden from assistive technology (`aria-hidden`), and a visually hidden "Loading…" message inside a `role="status"` region is announced instead.
+- The pulse animation uses Tailwind's `motion-safe:` variant, so it is disabled for users who have enabled "reduce motion" in their system settings.
