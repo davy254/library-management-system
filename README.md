@@ -102,3 +102,29 @@ Public routes need no token. Routes marked **Librarian** need a `Authorization: 
 ### Trying it out
 
 Import `docs/postman_collection.json` into Postman. Run **Login** first; its test script saves the token for the other requests.
+
+## Frontend (client)
+
+React + Vite single-page app for browsing the library catalog.
+
+### Tech stack
+- React (Vite) for the UI
+- React Router for page navigation
+- Axios for API requests
+- Tailwind CSS v4 for styling
+
+### Setup
+1. Make sure the API is running (`cd api && npm run start:dev`).
+2. Install and start the client:
+   ```bash
+   cd client
+   npm install
+   npm run dev
+   ```
+3. The API address is set in `client/.env`:
+   ```env
+   VITE_API_URL=http://localhost:3000
+   ```
+   Variables prefixed with `VITE_` are bundled into the browser code, so never put secrets in this file.
+
+The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts`), because the client and API run on different ports.
