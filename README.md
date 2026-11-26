@@ -164,10 +164,7 @@ All requests go through a shared axios instance in `client/src/api/client.js`. I
 
 | Component | Purpose |
 |---|---|
-| `BookCard` | Displays one book (genre, title, author, year, copies) and links to its detail page. Receives the book as a `book` prop and does no data fetching itself. |
-
-The card handles optional data: if a book has no published year or genre, the card still renders cleanly.
-
+| `BookCard` | Displays one book (genre, title, author, year, copies) and links to its detail page. Receives the book as a `book` prop and does no data fetching itself. The card handles optional data: if a book has no published year or genre, the card still renders cleanly.|
 | `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
 | `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
 | `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
