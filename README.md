@@ -148,3 +148,15 @@ client/src/
   pages/            one component per route
   components/       reusable UI pieces
 ```
+
+### API client
+
+All requests go through a shared axios instance in `client/src/api/client.js`. Its base URL comes from `VITE_API_URL`, so switching between local and deployed APIs only needs a change to `client/.env`. Restart the dev server after editing `.env`.
+
+### Components
+
+| Component | Purpose |
+|---|---|
+| `BookCard` | Displays one book (genre, title, author, year, copies) and links to its detail page. Receives the book as a `book` prop and does no data fetching itself. |
+
+The card handles optional data: if a book has no published year or genre, the card still renders cleanly.
