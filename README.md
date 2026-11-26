@@ -113,6 +113,13 @@ React + Vite single-page app for browsing the library catalog.
 - Axios for API requests
 - Tailwind CSS v4 for styling
 
+### Features
+- Responsive book grid (1, 2 or 3 columns)
+- Live search by title or author (debounced)
+- Genre filter and sort control
+- Book detail page with its own URL
+- Loading skeletons, error messages with retry, and empty states
+
 ### Setup
 1. Make sure the API is running (`cd api && npm run start:dev`).
 2. Install and start the client:
