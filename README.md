@@ -128,3 +128,23 @@ React + Vite single-page app for browsing the library catalog.
    Variables prefixed with `VITE_` are bundled into the browser code, so never put secrets in this file.
 
 The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts`), because the client and API run on different ports.
+
+
+### Routes
+
+| Path | Page | Purpose |
+|---|---|---|
+| `/` | `HomePage` | Catalog listing |
+| `/books/:id` | `BookDetail` | Full details for one book |
+| `*` | Not found | Friendly message for unknown URLs |
+
+`<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
+
+### Folder structure
+```
+client/src/
+  main.jsx          entry point, wraps App in BrowserRouter
+  App.jsx           header and route definitions
+  pages/            one component per route
+  components/       reusable UI pieces
+```
