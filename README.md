@@ -164,6 +164,20 @@ The card handles optional data: if a book has no published year or genre, the ca
 | `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
 | `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
 | `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
+| `BookDetail` (page) | Reads `id` from the URL with `useParams()`, fetches `GET /books/:id` and shows the full record: genre, title, author, published year, ISBN, copies and date added. |
+
+### Book detail page
+
+`BookDetail` fetches its own data from the id in the URL, so detail pages work from bookmarks, shared links and page refreshes. It handles four states:
+
+| State | When | What the user sees |
+|---|---|---|
+| Loading | Request in flight | A loading message |
+| Not found | API responds `404` (or `400` for a non-numeric id) | "Book not found" |
+| Error | Server unreachable or `5xx` | A message and a **Try again** button |
+| Ready | Book received | Full book details |
+
+The page tracks these with a single `status` value, so it can only be in one state at a time. Optional fields (ISBN, published year) show a dash when missing. The effect depends on `id`, so the page re-fetches if the URL changes.
 
 ### Data fetching and UI states
 
