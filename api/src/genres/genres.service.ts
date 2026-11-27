@@ -12,7 +12,7 @@ export class GenresService {
   constructor(private readonly prisma: PrismaService){}
 
   async create(dto: CreateGenreDto){
-    await this.ensureNameIsFree(DocumentType.name);
+    await this.ensureNameIsFree(dto.name);
     return this.prisma.genre.create({data: dto})
   }
 
