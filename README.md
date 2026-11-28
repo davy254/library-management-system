@@ -249,3 +249,9 @@ Components use the `useReadingList()` hook, which exposes `books`, `count`, `isI
 **Persistence:** the list is saved to `localStorage` (key `readingList`) whenever it changes, and restored when the app starts. Loading is defensive: invalid or corrupted data produces an empty list instead of an error, and storage failures (full or blocked storage) do not break the app.
 
 **Design decision:** only a small snapshot of each book is stored (`id`, `title`, `author`, genre name). This lets the reading list render without extra API calls, at the cost of showing the details as they were when the book was added.
+
+### Navbar
+
+`client/src/components/Navbar.jsx` is rendered on every page inside `App.jsx`. It reads `count` from `useReadingList()` and shows it as a badge on the **Reading list** link, so the number stays in sync with the list without any props being passed down. The current page's link is highlighted with `NavLink`, and the badge is also announced to screen readers ("3 books saved").
+
+Because the navbar needs the reading list, it must be rendered inside `<ReadingListProvider>`.
