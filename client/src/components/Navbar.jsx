@@ -41,6 +41,10 @@ function Navbar() {
             </span>
           </NavLink>
 
+          <NavLink to="/book-space" className={linkClass}>
+            Book a space
+          </NavLink>
+
           {isAuthenticated ? (
             <>
               <span className="hidden px-2 text-sm text-slate-500 sm:inline">

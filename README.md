@@ -318,3 +318,17 @@ Other details:
 | Submitting | Button is disabled to prevent duplicate accounts |
 
 Accounts created through the form always have the `PATRON` role; librarian accounts are promoted directly in the database, so users can never choose their own role. Fields are linked to their error messages with `aria-describedby` for screen reader users.
+
+### Protected routes
+
+`client/src/components/ProtectedRoute.jsx` wraps pages that need a logged-in user. If there is no token in `AuthContext` it redirects to `/login` (using `replace`, so Back does not loop), passing the requested location in router state; otherwise it renders its children. After logging in or registering, the user is sent to the page they originally asked for.
+
+| Route | Access |
+|---|---|
+| `/`, `/books/:id`, `/reading-list` | Public |
+| `/login`, `/register` | Public (logged-in users are redirected away) |
+| `/book-space` | Requires login (`ProtectedRoute`) |
+
+Because the guard reads the session from context, it reacts immediately to logging out or to the token expiring.
+
+**Security note:** `ProtectedRoute` only controls which screens are shown. It cannot prevent someone from editing their own browser storage, so the API must (and does) verify the JWT on every protected endpoint with its own guards. The client-side check improves the experience; the server-side check provides the security.
