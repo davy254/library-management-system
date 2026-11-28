@@ -90,6 +90,7 @@ function RegisterPage() {
         email: form.email.trim(),
         password: form.password,
       })
+      // AuthContext.login() stores the JWT in localStorage (utils/authStorage.js -> saveSession)
       login(res.data.accessToken, res.data.user)
     } catch (err) {
       if (err.response?.status === 409) {

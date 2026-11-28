@@ -1,3 +1,7 @@
+// Controlled form: every value lives in the `form` state object.
+// Fields (rendered through FormField): space (<select> dropdown),
+// date (<input type="date">), startTime and endTime (<input type="time">).
+
 import { useState } from 'react'
 import FormField from '../components/FormField'
 import { useAuth } from '../context/AuthContext'
