@@ -4,9 +4,12 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useState,
 } from 'react'
+import { useAuth } from './AuthContext'
 
-const STORAGE_KEY = 'readingList'
+const GUEST_KEY = 'readingList'
+const USER_KEY_PREFIX = 'readingList:user:'
 
 const ReadingListContext = createContext(null)
 
@@ -31,14 +34,16 @@ function readingListReducer(state, action) {
       return state.filter((item) => item.id !== action.payload)
     case 'CLEAR_LIST':
       return []
+    case 'SET_LIST':
+      return action.payload
     default:
       return state
   }
 }
 
-function loadList() {
+function loadList(key) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -54,16 +59,58 @@ function loadList() {
   }
 }
 
+function saveList(key, books) {
+  try {
+    localStorage.setItem(key, JSON.stringify(books))
+    return true
+  } catch {
+    // Storage can be full or blocked (private mode); the list still works in memory.
+    return false
+  }
+}
+
+function removeStored(key) {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // Nothing to clean up if storage is unavailable.
+  }
+}
+
+// Keeps the first copy of each book id, so the primary list's entries win and keep their order.
+function mergeLists(primary, extra) {
+  const seen = new Set()
+  return [...primary, ...extra].filter((item) => {
+    if (seen.has(item.id)) return false
+    seen.add(item.id)
+    return true
+  })
+}
+
+function initialList(storageKey) {
+  const own = loadList(storageKey)
+  if (storageKey === GUEST_KEY) return own
+  return mergeLists(own, loadList(GUEST_KEY))
+}
+
 export function ReadingListProvider({ children }) {
-  const [books, dispatch] = useReducer(readingListReducer, null, loadList)
+  const { user } = useAuth()
+  const storageKey = user?.id ? `${USER_KEY_PREFIX}${user.id}` : GUEST_KEY
+
+  const [books, dispatch] = useReducer(readingListReducer, storageKey, initialList)
+  const [activeKey, setActiveKey] = useState(storageKey)
+
+  if (activeKey !== storageKey) {
+    setActiveKey(storageKey)
+    dispatch({ type: 'SET_LIST', payload: initialList(storageKey) })
+  }
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(books))
-    } catch {
-      // Storage can be full or blocked (private mode); the list still works in memory.
+    const saved = saveList(storageKey, books)
+    if (saved && storageKey !== GUEST_KEY) {
+      removeStored(GUEST_KEY)
     }
-  }, [books])
+  }, [storageKey, books])
 
   const value = useMemo(
     () => ({

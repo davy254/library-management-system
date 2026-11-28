@@ -246,7 +246,7 @@ State changes go through a reducer that handles three actions:
 
 Components use the `useReadingList()` hook, which exposes `books`, `count`, `isInList(id)`, `addBook`, `removeBook` and `clearList`.
 
-**Persistence:** the list is saved to `localStorage` (key `readingList`) whenever it changes, and restored when the app starts. Loading is defensive: invalid or corrupted data produces an empty list instead of an error, and storage failures (full or blocked storage) do not break the app.
+**Persistence:** the list is saved to `localStorage` whenever it changes and restored when the app starts. Guests use the key `readingList`; logged-in users use `readingList:user:<id>` (see "Guest list merge" below). Loading is defensive: invalid or corrupted data produces an empty list instead of an error, and storage failures (full or blocked storage) do not break the app.
 
 **Design decision:** only a small snapshot of each book is stored (`id`, `title`, `author`, genre name). This lets the reading list render without extra API calls, at the cost of showing the details as they were when the book was added.
 
@@ -354,3 +354,19 @@ Related fields are validated together (for example the end time depends on the s
 ### Shared form field
 
 `client/src/components/FormField.jsx` renders a label, an input (or a select, via `as="select"`) and its error or hint text, with `aria-invalid` and `aria-describedby` wired up for accessibility. It is used by both the registration and booking forms.
+
+### Guest list merge (stretch)
+
+Guests can build a reading list before they have an account. When they **log in or register**, that list is merged into their account's list: the account's existing books come first, guest books are appended, and each book appears only once. The merged list is then saved under the user's own key and the guest list is removed (only after the save succeeds, so a failed save never loses data).
+
+| Situation | Behaviour |
+|---|---|
+| Guest logs in or registers | Guest list merged into the account list |
+| Same book in both lists | Kept once |
+| User logs out | Provider switches back to the (empty) guest list; the account list stays stored for next login |
+| Page reload while logged in | Starts from the user's own list |
+| Two different accounts in one browser | Each has a separate list |
+
+`ReadingListProvider` reads the current user from `AuthContext` (so `AuthProvider` must wrap it) and switches lists with a `SET_LIST` action when the user changes. The switch happens during render rather than in an effect, so the list and storage key always change together and one user's list can never be written into another's storage.
+
+**Limitation:** lists are stored per user id in this browser's `localStorage`, not on the server, because the API has no reading-list endpoint. A list does not follow the user to another device. Persisting it server-side would need a backend endpoint (for example `GET` and `PUT /users/me/reading-list`).
