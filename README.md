@@ -255,3 +255,18 @@ Components use the `useReadingList()` hook, which exposes `books`, `count`, `isI
 `client/src/components/Navbar.jsx` is rendered on every page inside `App.jsx`. It reads `count` from `useReadingList()` and shows it as a badge on the **Reading list** link, so the number stays in sync with the list without any props being passed down. The current page's link is highlighted with `NavLink`, and the badge is also announced to screen readers ("3 books saved").
 
 Because the navbar needs the reading list, it must be rendered inside `<ReadingListProvider>`.
+
+### Reading list interface
+
+| Where | What it does |
+|---|---|
+| `BookCard` | A toggle button adds or removes the book. The whole card still links to the detail page |
+| `BookDetail` | The same toggle on the book's page |
+| `/reading-list` (`ReadingListPage`) | Lists saved books with links, a **Remove** button per book and a **Clear all** button (with a confirmation prompt) |
+| `Navbar` | Shows the live count, updated by any of the above |
+
+All of them use `useReadingList()`, so they stay in sync without passing props.
+
+**Accessible card design:** `BookCard` uses a "stretched link" (the title link covers the whole card with a pseudo-element) so that the card is fully clickable without nesting a button inside a link, which would be invalid HTML. Toggle buttons use `aria-pressed` and descriptive labels.
+
+The reading list is stored per browser (`localStorage`), so it is not shared across devices.

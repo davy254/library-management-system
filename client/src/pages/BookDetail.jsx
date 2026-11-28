@@ -1,3 +1,4 @@
+import { useReadingList } from '../context/ReadingListContext'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import axios from 'axios'
@@ -20,6 +21,8 @@ function BookDetail() {
   const [status, setStatus] = useState('loading')
   const [message, setMessage] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const { isInList, addBook, removeBook } = useReadingList()
+  const saved = book ? isInList(book.id) : false
 
   useEffect(() => {
     const controller = new AbortController()
@@ -116,6 +119,18 @@ function BookDetail() {
             {book.title}
           </h1>
           <p className="mt-1 text-lg text-slate-600">by {book.author}</p>
+          <button
+            type="button"
+            aria-pressed={saved}
+            onClick={() => (saved ? removeBook(book.id) : addBook(book))}
+            className={`mt-6 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              saved
+                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            {saved ? '✓ In your reading list (click to remove)' : '+ Add to reading list'}
+          </button>
 
           <dl className="mt-8 grid grid-cols-1 gap-6 border-t border-slate-100 pt-6 sm:grid-cols-2">
             <Detail label="Published">{book.publishedYear ?? '—'}</Detail>
