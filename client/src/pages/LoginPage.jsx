@@ -117,7 +117,11 @@ function LoginPage() {
 
         <p className="mt-6 text-center text-sm text-slate-600">
           No account yet?{' '}
-          <Link to="/register" className="font-medium text-indigo-600 hover:text-indigo-800">
+          <Link
+            to="/register"
+            state={location.state}
+            className="font-medium text-indigo-600 hover:text-indigo-800"
+          >
             Register
           </Link>
         </p>

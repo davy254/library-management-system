@@ -303,3 +303,18 @@ Other details:
 - A logged-in user who visits `/login` is redirected away.
 - API error handling is shared with the registration form through `client/src/utils/apiErrors.js`.
 - The password is only held in component state and sent to the API; it is never stored in the browser.
+
+
+### Register page
+
+`client/src/pages/RegisterPage.jsx` is a controlled form (name, email, password, confirm password) that posts to `POST /auth/register`. Because the API returns the same `{ accessToken, user }` response as login, a new user is logged in immediately through `AuthContext.login()` and redirected.
+
+**Client-side validation** runs on submit and shows a message under each invalid field, then moves focus to the first one. It mirrors the API's rules (name required, valid email, password of 8 to 72 characters) and adds a confirm-password match check that never leaves the browser. The form uses `noValidate` so messages are consistent across browsers. This is a convenience only: the server validates everything again.
+
+| Case | Behaviour |
+|---|---|
+| Duplicate email (`409`) | Shown under the email field |
+| Other API or network errors | Shown in a general error box |
+| Submitting | Button is disabled to prevent duplicate accounts |
+
+Accounts created through the form always have the `PATRON` role; librarian accounts are promoted directly in the database, so users can never choose their own role. Fields are linked to their error messages with `aria-describedby` for screen reader users.
