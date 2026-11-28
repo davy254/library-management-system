@@ -229,3 +229,23 @@ While data loads, `BookGrid` and `BookDetail` show **skeleton placeholders** ins
 Accessibility:
 - Placeholder shapes are hidden from assistive technology (`aria-hidden`), and a visually hidden "Loading…" message inside a `role="status"` region is announced instead.
 - The pulse animation uses Tailwind's `motion-safe:` variant, so it is disabled for users who have enabled "reduce motion" in their system settings.
+
+## Reading list, authentication and booking (state layer)
+
+### Reading list context
+
+`client/src/context/ReadingListContext.jsx` provides the reading list to the whole app through React Context, and `App.jsx` wraps the layout and routes in `<ReadingListProvider>`.
+
+State changes go through a reducer that handles three actions:
+
+| Action | Effect |
+|---|---|
+| `ADD_BOOK` | Adds a book (ignored if that id is already in the list) |
+| `REMOVE_BOOK` | Removes the book with the given id |
+| `CLEAR_LIST` | Empties the list |
+
+Components use the `useReadingList()` hook, which exposes `books`, `count`, `isInList(id)`, `addBook`, `removeBook` and `clearList`.
+
+**Persistence:** the list is saved to `localStorage` (key `readingList`) whenever it changes, and restored when the app starts. Loading is defensive: invalid or corrupted data produces an empty list instead of an error, and storage failures (full or blocked storage) do not break the app.
+
+**Design decision:** only a small snapshot of each book is stored (`id`, `title`, `author`, genre name). This lets the reading list render without extra API calls, at the cost of showing the details as they were when the book was added.
