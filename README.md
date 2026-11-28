@@ -287,3 +287,19 @@ The reading list is stored per browser (`localStorage`), so it is not shared acr
 **Provider order:** `AuthProvider` wraps `ReadingListProvider` in `App.jsx`, so the reading list can use the logged-in user.
 
 **Security note:** the JWT is stored in `localStorage`, which JavaScript on the page can read, so a cross-site scripting (XSS) flaw could expose it. `httpOnly` cookies are the usual production alternative.
+
+### Login page
+
+`client/src/pages/LoginPage.jsx` is a controlled form (email and password held in React state) that posts to `POST /auth/login`. On success it passes the returned JWT and user to `AuthContext.login()`, which stores them in `localStorage` and updates the whole app; the page then redirects to wherever the user was heading (or `/`).
+
+| Failure | Message shown |
+|---|---|
+| Wrong credentials (`401`) | "Invalid email or password." (same message for unknown emails and wrong passwords, so the form does not reveal which accounts exist) |
+| Too many attempts (`429`, from the API's rate limit of 5 logins per minute) | "Too many attempts. Please wait a minute and try again." |
+| Server unreachable | "Could not reach the server..." |
+
+Other details:
+- The submit button is disabled while the request is in flight, to prevent double submissions.
+- A logged-in user who visits `/login` is redirected away.
+- API error handling is shared with the registration form through `client/src/utils/apiErrors.js`.
+- The password is only held in component state and sent to the API; it is never stored in the browser.
