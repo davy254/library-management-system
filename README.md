@@ -139,21 +139,33 @@ The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts
 
 ### Routes
 
-| Path | Page | Purpose |
+| Path | Page | Access |
 |---|---|---|
-| `/` | `HomePage` | Catalog listing |
-| `/books/:id` | `BookDetail` | Full details for one book |
-| `*` | Not found | Friendly message for unknown URLs |
+| `/` | `HomePage` (catalog) | Public |
+| `/books/:id` | `BookDetail` | Public |
+| `/reading-list` | `ReadingListPage` | Public |
+| `/login` | `LoginPage` | Public (logged-in users are redirected) |
+| `/register` | `RegisterPage` | Public (logged-in users are redirected) |
+| `/book-space` | `SpaceBookingPage` | Requires login |
+| `*` | Not found | Public |
 
 `<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
 
 ### Folder structure
 ```
 client/src/
-  main.jsx          entry point, wraps App in BrowserRouter
-  App.jsx           header and route definitions
-  pages/            one component per route
-  components/       reusable UI pieces
+  main.jsx                entry point, wraps App in BrowserRouter
+  App.jsx                 providers, navbar and route definitions
+  api/client.js           shared axios instance (base URL, auth header)
+  context/
+    AuthContext.jsx       session state: token, user, login, logout
+    ReadingListContext.jsx  reading list reducer, persistence, guest merge
+  pages/                  one component per route
+  components/             BookGrid, BookCard, SearchBar, Navbar, ProtectedRoute, FormField, ...
+  utils/
+    authStorage.js        safe session storage and JWT expiry helpers
+    apiErrors.js          API error to message mapping
+    sorting.js            catalog sort options
 ```
 
 ### API client
@@ -370,3 +382,15 @@ Guests can build a reading list before they have an account. When they **log in 
 `ReadingListProvider` reads the current user from `AuthContext` (so `AuthProvider` must wrap it) and switches lists with a `SET_LIST` action when the user changes. The switch happens during render rather than in an effect, so the list and storage key always change together and one user's list can never be written into another's storage.
 
 **Limitation:** lists are stored per user id in this browser's `localStorage`, not on the server, because the API has no reading-list endpoint. A list does not follow the user to another device. Persisting it server-side would need a backend endpoint (for example `GET` and `PUT /users/me/reading-list`).
+
+### Known limitations
+- Reading lists are stored per user in this browser's `localStorage`, not on the server, so they do not follow a user to another device.
+- The space booking form validates and confirms but does not save anything, because the API has no bookings endpoint yet.
+- The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
+- Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
+
+### Known limitations
+- Reading lists are stored per user in this browser's `localStorage`, not on the server, so they do not follow a user to another device.
+- The space booking form validates and confirms but does not save anything, because the API has no bookings endpoint yet.
+- The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
+- Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
