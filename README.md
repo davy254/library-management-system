@@ -332,3 +332,25 @@ Accounts created through the form always have the `PATRON` role; librarian accou
 Because the guard reads the session from context, it reacts immediately to logging out or to the token expiring.
 
 **Security note:** `ProtectedRoute` only controls which screens are shown. It cannot prevent someone from editing their own browser storage, so the API must (and does) verify the JWT on every protected endpoint with its own guards. The client-side check improves the experience; the server-side check provides the security.
+
+### Space booking form
+
+`client/src/pages/SpaceBookingPage.jsx` (login required) is a controlled form with a **space dropdown** and **date**, **start time** and **end time** inputs. It validates before submitting and shows an error under each invalid field.
+
+| Rule | Detail |
+|---|---|
+| Required | Space, date, start and end time |
+| Date | Today up to 30 days ahead |
+| Today's bookings | The start time cannot already have passed |
+| Opening hours | 08:00 to 20:00 |
+| Duration | End after start; between 30 minutes and 4 hours |
+
+Related fields are validated together (for example the end time depends on the start time), and changing a field clears the errors that depended on it.
+
+**Dates:** date strings are built from local date parts rather than `toISOString()`, which converts to UTC and can return the wrong day near midnight. Dates are displayed by parsing `YYYY-MM-DDT00:00` (local time) for the same reason.
+
+**Current limitation:** the API does not have a bookings endpoint yet, so submitting only simulates a request (`submitBooking()` in the page) and shows a confirmation. Connecting a real endpoint means replacing that one function with an `api.post(...)` call.
+
+### Shared form field
+
+`client/src/components/FormField.jsx` renders a label, an input (or a select, via `as="select"`) and its error or hint text, with `aria-invalid` and `aria-describedby` wired up for accessibility. It is used by both the registration and booking forms.
