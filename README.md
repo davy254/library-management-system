@@ -2,7 +2,9 @@
 
 A library book catalog built with React, NestJS, Prisma and PostgreSQL (hosted on Supabase). This stage covers the data layer: the schema, migrations and seed data.
 
-## Setup
+
+## Backend
+### Setup
 
 1. Install dependencies:
    ```bash
