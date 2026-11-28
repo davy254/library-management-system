@@ -9,7 +9,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
     super({
       adapter: new PrismaPg({
         connectionString: process.env.DATABASE_URL!,
+         ssl: { rejectUnauthorized: false },
       }),
+      transactionOptions: {
+        maxWait: 10000,   // 10s to acquire a tx connection (default: 2s)
+        timeout: 15000,   // 15s max tx run time (default: 5s)
+      },
     });
   }
 
