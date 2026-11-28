@@ -1,4 +1,5 @@
 import { Link, NavLink } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { useReadingList } from '../context/ReadingListContext'
 
 const linkClass = ({ isActive }) =>
@@ -10,6 +11,7 @@ const linkClass = ({ isActive }) =>
 
 function Navbar() {
   const { count } = useReadingList()
+  const { isAuthenticated, user, logout } = useAuth()
 
   return (
     <header className="border-b border-slate-200 bg-white">
@@ -21,7 +23,7 @@ function Navbar() {
           Library Catalog
         </Link>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <NavLink to="/" end className={linkClass}>
             Catalog
           </NavLink>
@@ -38,6 +40,30 @@ function Navbar() {
               , {count} {count === 1 ? 'book' : 'books'} saved
             </span>
           </NavLink>
+
+          {isAuthenticated ? (
+            <>
+              <span className="hidden px-2 text-sm text-slate-500 sm:inline">
+                {user?.name ?? 'Account'}
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                className="rounded-md px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              >
+                Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <NavLink to="/login" className={linkClass}>
+                Log in
+              </NavLink>
+              <NavLink to="/register" className={linkClass}>
+                Register
+              </NavLink>
+            </>
+          )}
         </div>
       </nav>
     </header>

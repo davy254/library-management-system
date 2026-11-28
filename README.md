@@ -270,3 +270,20 @@ All of them use `useReadingList()`, so they stay in sync without passing props.
 **Accessible card design:** `BookCard` uses a "stretched link" (the title link covers the whole card with a pseudo-element) so that the card is fully clickable without nesting a button inside a link, which would be invalid HTML. Toggle buttons use `aria-pressed` and descriptive labels.
 
 The reading list is stored per browser (`localStorage`), so it is not shared across devices.
+
+### Authentication state
+
+`client/src/context/AuthContext.jsx` keeps the logged-in session in React state and mirrors it to `localStorage` (keys `token` and `user`), so it survives a page refresh. Components use the `useAuth()` hook, which exposes `token`, `user`, `isAuthenticated`, `login(token, user)` and `logout()`.
+
+| Piece | Responsibility |
+|---|---|
+| `utils/authStorage.js` | Safe reads and writes of the session, and JWT expiry helpers |
+| `AuthContext` | Shares the session with the app; `login()` stores the JWT, `logout()` clears it |
+| `api/client.js` | A request interceptor adds `Authorization: Bearer <token>` to every request while logged in |
+| `Navbar` | Shows **Log in / Register**, or the user's name and **Log out**, and updates instantly |
+
+**Session expiry:** the API issues tokens that last one hour. The client reads the token's `exp` claim, discards expired tokens when the app loads, and logs the user out automatically when the token expires. This is only a convenience: the server always verifies the token itself.
+
+**Provider order:** `AuthProvider` wraps `ReadingListProvider` in `App.jsx`, so the reading list can use the logged-in user.
+
+**Security note:** the JWT is stored in `localStorage`, which JavaScript on the page can read, so a cross-site scripting (XSS) flaw could expose it. `httpOnly` cookies are the usual production alternative.

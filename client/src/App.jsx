@@ -1,4 +1,5 @@
 import { Link, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
 import { ReadingListProvider } from './context/ReadingListContext'
 import Navbar from './components/Navbar'
 import HomePage from './pages/HomePage'
@@ -7,28 +8,30 @@ import ReadingListPage from './pages/ReadingListPage'
 
 function App() {
   return (
-    <ReadingListProvider>
-      <div className="min-h-screen bg-slate-50 text-slate-900">
-        <Navbar />
+    <AuthProvider>
+      <ReadingListProvider>
+        <div className="min-h-screen bg-slate-50 text-slate-900">
+          <Navbar />
 
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/books/:id" element={<BookDetail />} />
-          <Route path="/reading-list" element={<ReadingListPage />} />
-          <Route
-            path="*"
-            element={
-              <main className="mx-auto max-w-3xl p-6">
-                <h1 className="text-2xl font-bold">Page not found</h1>
-                <Link to="/" className="text-indigo-600 underline">
-                  Back to the catalog
-                </Link>
-              </main>
-            }
-          />
-        </Routes>
-      </div>
-    </ReadingListProvider>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/books/:id" element={<BookDetail />} />
+            <Route path="/reading-list" element={<ReadingListPage />} />
+            <Route
+              path="*"
+              element={
+                <main className="mx-auto max-w-3xl p-6">
+                  <h1 className="text-2xl font-bold">Page not found</h1>
+                  <Link to="/" className="text-indigo-600 underline">
+                    Back to the catalog
+                  </Link>
+                </main>
+              }
+            />
+          </Routes>
+        </div>
+      </ReadingListProvider>
+    </AuthProvider>
   )
 }
 
