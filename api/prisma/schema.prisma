@@ -78,15 +78,16 @@ model Review {
 }
 
 model BorrowRequest {
-  id          Int          @id @default(autoincrement())
-  status      BorrowStatus @default(PENDING)
-  requestedAt DateTime     @default(now())
-  decidedAt   DateTime?
-  dueDate     DateTime?
-  returnedAt  DateTime?
-  fineAmount  Int          @default(0)
-  finePaidAt  DateTime?
-  note        String?
+  id           Int          @id @default(autoincrement())
+  status       BorrowStatus @default(PENDING)
+  requestedAt  DateTime     @default(now())
+  decidedAt    DateTime?
+  dueDate      DateTime?
+  returnedAt   DateTime?
+  fineAmount   Int          @default(0)
+  finePaidAt   DateTime?
+  note         String?
+  decisionNote String?
 
   userId Int
   user   User @relation(fields: [userId], references: [id], onDelete: Restrict)
