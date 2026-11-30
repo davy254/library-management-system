@@ -416,3 +416,29 @@ Guests can build a reading list before they have an account. When they **log in 
 - The space booking form validates and confirms but does not save anything, because the API has no bookings endpoint yet.
 - The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
 - Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
+
+## Fine calculation
+
+`api/src/borrow-requests/fine-calculator.ts` exports a pure, typed function:
+
+```ts
+calculateFine(dueDate: Date, returnDate: Date, ratePerDay: number): number
+```
+
+| Rule | Behaviour |
+|---|---|
+| On time (returned at or before the due time) | `0` |
+| Late | Every started day counts: `ceil(time late / 24 hours) × ratePerDay` |
+| Units | Whole shillings (KES), matching the integer `fineAmount` column |
+| Invalid input (invalid date, negative or fractional rate) | Throws `RangeError` instead of returning a wrong amount |
+
+The function has no database access and no dependency on the current time, so it behaves identically everywhere and is easy to test. Calculations use millisecond timestamps, so server time zones do not affect the result.
+
+### Running the tests
+
+```bash
+cd api
+npm test
+```
+
+`fine-calculator.spec.ts` covers on-time returns, the boundary cases (exactly on time, 1 millisecond late, exactly one day late, one day and an hour late), larger delays, rate scaling, and invalid input.
