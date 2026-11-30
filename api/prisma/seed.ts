@@ -47,36 +47,47 @@ const catalog = [
   },
 ];
 
+const spaces = [
+  { name: 'Study Room A', capacity: 4 },
+  { name: 'Study Room B', capacity: 6 },
+  { name: 'Meeting Room', capacity: 10 },
+  { name: 'Computer Lab', capacity: 20 },
+  { name: 'Quiet Reading Zone', capacity: 30 },
+]
+
 async function main() {
-  // Clear old books so re-running the seed doesn't create duplicates
-  await prisma.book.deleteMany();
+  const existingBooks = await prisma.book.count()
 
-  for (const { genre, books } of catalog) {
-    // Create the genre if it doesn't exist yet, otherwise reuse it
-    const savedGenre = await prisma.genre.upsert({
-      where: { name: genre },
-      update: {},
-      create: { name: genre },
-    });
+  if (existingBooks === 0) {
+    for (const { genre, books } of catalog) {
+      const savedGenre = await prisma.genre.upsert({
+        where: { name: genre },
+        update: {},
+        create: { name: genre },
+      })
 
-    // Each book points to its genre through genreId
-    for (const book of books) {
-      await prisma.book.create({
-        data: { ...book, genreId: savedGenre.id },
-      });
+      for (const book of books) {
+        await prisma.book.create({
+          data: { ...book, genreId: savedGenre.id },
+        })
+      }
     }
   }
 
-  const genreCount = await prisma.genre.count();
-  const bookCount = await prisma.book.count();
-  console.log(`Seeded ${genreCount} genres and ${bookCount} books.`);
-}
+  for (const space of spaces) {
+    await prisma.space.upsert({
+      where: { name: space.name },
+      update: { capacity: space.capacity },
+      create: space,
+    })
+  }
 
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  const [genreCount, bookCount, spaceCount] = await Promise.all([
+    prisma.genre.count(),
+    prisma.book.count(),
+    prisma.space.count(),
+  ])
+  console.log(
+    `Database has ${genreCount} genres, ${bookCount} books and ${spaceCount} spaces.`,
+  )
+}

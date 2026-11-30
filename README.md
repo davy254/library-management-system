@@ -54,7 +54,29 @@ The trade-off is that reading a book's genre needs a join. Prisma handles this w
 
 ### Seed data
 
-The seed script inserts 4 genres (Science Fiction, Fantasy, Mystery, African Literature) and 4 books in each, 16 in total. It creates each genre first and then creates its books using that genre's `id`. It clears existing books before inserting, so running it again doesn't create duplicates.t
+The seed script inserts 4 genres (Science Fiction, Fantasy, Mystery, African Literature) and 4 books in each, 16 in total. It creates each genre first and then creates its books using that genre's `id`. It clears existing books before inserting, so running it again doesn't create duplicates.
+
+### Borrowing and booking models
+
+| Model | Purpose |
+|---|---|
+| `BorrowRequest` | One request per book per patron. Tracks status, due date, return date, fine and fine payment |
+| `Space` | A bookable room (name, capacity, active flag) |
+| `Booking` | A reservation of one space for a time range by one user |
+
+**Status enums.** `BorrowStatus` (`PENDING`, `APPROVED`, `REJECTED`, `RETURNED`) and `BookingStatus` (`CONFIRMED`, `CANCELLED`) restrict each record to valid states.
+
+**Overdue is derived, not stored.** A request is overdue when it is `APPROVED` and its `dueDate` has passed. Storing that as a status would be wrong as soon as time passed unless a background job kept it updated, so it is computed when needed.
+
+**Stock is computed from loans.** Availability of a book is `totalCopies` minus its `APPROVED` requests. There is no separate "available copies" counter that could drift out of sync with the real loan records.
+
+**Fines are whole shillings (`Int`).** Floating-point numbers cannot represent decimals exactly, which is risky for money.
+
+**Loan and booking history is protected.** Relations use `onDelete: Restrict`, so a user, book or space that has history cannot be deleted by accident. (Reviews, by contrast, cascade.)
+
+**Indexes** on `(bookId, status)` and `(spaceId, startsAt, endsAt)` support the stock check and the booking overlap check.
+
+The seed script is re-runnable: it inserts books only when the catalog is empty and upserts spaces by name, so it never deletes loan history.
 
 
 ## Prisma vs. a Document Database
