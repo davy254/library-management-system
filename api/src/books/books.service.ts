@@ -97,9 +97,19 @@ export class BooksService {
 
   async remove(id: number) {
     await this.findOne(id);
+
+    const loans = await this.prisma.borrowRequest.count({
+      where: { bookId: id },
+    });
+    if (loans > 0) {
+      throw new ConflictException(
+        `Cannot delete a book with borrow history (${loans} request(s) on record)`,
+      );
+    }
+
     return this.prisma.book.delete({ where: { id } });
   }
-
+  
   private async ensureGenreExists(genreId: number) {
     const genre = await this.prisma.genre.findUnique({
       where: { id: genreId },
