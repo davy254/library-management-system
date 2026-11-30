@@ -460,3 +460,30 @@ npm test
 - Responses include `isOverdue`, calculated at read time (approved and past the due date) rather than stored.
 
 The frontend sends one request per book in the reading list.
+
+### Admin borrow routes (librarian only)
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/admin/borrow-requests` | List requests with the requester and book. Filters: `status`, `overdue=true`, `page`, `limit` |
+| PATCH | `/admin/borrow-requests/:id` | Approve, reject or mark returned (`status`, optional `decisionNote`) |
+
+Both require a valid JWT and the `LIBRARIAN` role (`401` without a token, `403` for patrons).
+
+**Status rules.** A request can only move along these paths; anything else returns `409`:
+
+| From | To |
+|---|---|
+| `PENDING` | `APPROVED` or `REJECTED` |
+| `APPROVED` | `RETURNED` |
+| `REJECTED`, `RETURNED` | (final) |
+
+**What the server sets.** The librarian only chooses the outcome. On approval the server sets `decidedAt` and a due date 14 days ahead; on rejection `decidedAt`; on return `returnedAt` and the fine. Values live in `borrow-policy.ts` (`LOAN_PERIOD_DAYS = 14`, `FINE_RATE_PER_DAY = 20` KES).
+
+**Fines.** On return, `fineAmount = calculateFine(dueDate, returnedAt, FINE_RATE_PER_DAY)`: zero if on time, otherwise every started day late is charged.
+
+**Stock and concurrency.** Approving checks that approved loans are below the book's `totalCopies`. The check and the update run in one database transaction that locks the book's row (`SELECT ... FOR UPDATE`), so two simultaneous approvals cannot both take the last copy. Updates also include the expected current status, so two librarians acting on the same request cannot overwrite each other (the second gets `409`).
+
+**Notes.** `note` is the patron's message; `decisionNote` is the librarian's reason (for example why a request was rejected).
+
+**Books with history.** A book that has borrow requests cannot be deleted (`409`), because loan history is protected.
