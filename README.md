@@ -442,3 +442,21 @@ npm test
 ```
 
 `fine-calculator.spec.ts` covers on-time returns, the boundary cases (exactly on time, 1 millisecond late, exactly one day late, one day and an hour late), larger delays, rate scaling, and invalid input.
+
+## Borrowing and bookings API
+
+### Borrow requests (patron)
+
+| Method | Route | Access | Purpose |
+|---|---|---|---|
+| POST | `/borrow-requests` | Logged in | Request to borrow one book (`bookId`, optional `note`) |
+| GET | `/borrow-requests/mine` | Logged in | List the caller's own requests, newest first |
+
+**Rules:**
+- The requesting user always comes from the JWT, never from the request body, so a patron cannot file requests on someone else's behalf. Server-controlled fields (`status`, `dueDate`, `fineAmount`) cannot be set by clients.
+- The book must exist (`404`).
+- A user cannot have two **active** (`PENDING` or `APPROVED`) requests for the same book (`409`). A new request is allowed after a rejection or a return.
+- Stock is not checked when a request is created, only when a librarian approves it, so patrons can request books that are currently all out.
+- Responses include `isOverdue`, calculated at read time (approved and past the due date) rather than stored.
+
+The frontend sends one request per book in the reading list.
