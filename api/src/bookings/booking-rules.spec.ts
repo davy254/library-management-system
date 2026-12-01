@@ -1,4 +1,9 @@
-import { getBookingWindowError, rangesOverlap } from './booking-rules';
+import {
+  getBookingWindowError,
+  libraryDayRange,
+  rangesOverlap,
+} from './booking-rules';
+
 
 const now = new Date('2026-12-01T06:00:00Z'); // 09:00 in Nairobi
 const at = (iso: string) => new Date(iso);
@@ -110,4 +115,24 @@ describe('getBookingWindowError', () => {
       getBookingWindowError(at('2027-01-05T07:00:00Z'), at('2027-01-05T08:00:00Z'), now),
     ).toMatch(/30 days ahead/);
   });
+});
+
+describe('libraryDayRange', () => {
+  it('starts at midnight library time, which is 21:00 UTC the day before', () => {
+    const range = libraryDayRange('2026-12-05');
+    expect(range?.start.toISOString()).toBe('2026-12-04T21:00:00.000Z');
+    expect(range?.end.toISOString()).toBe('2026-12-05T21:00:00.000Z');
+  });
+
+  it('covers exactly 24 hours', () => {
+    const range = libraryDayRange('2026-12-05');
+    expect(range!.end.getTime() - range!.start.getTime()).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it.each(['05-12-2026', '2026-12-5', 'tomorrow', '', '2026-13-01', '2026-02-31'])(
+    'rejects %p',
+    (value) => {
+      expect(libraryDayRange(value)).toBeNull();
+    },
+  );
 });

@@ -8,6 +8,9 @@ export const MAX_DAYS_AHEAD = 30;
 const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+// Kenya does not observe daylight saving, so the offset is fixed all year.
+export const LIBRARY_UTC_OFFSET = '+03:00';
+
 const libraryClock = new Intl.DateTimeFormat('en-CA', {
   timeZone: LIBRARY_TIME_ZONE,
   year: 'numeric',
@@ -89,4 +92,25 @@ export function getBookingWindowError(
   }
 
   return null;
+}
+
+/** The start (inclusive) and end (exclusive) of a calendar day at the library, or null if the date is invalid. */
+export function libraryDayRange(
+  date: string,
+): { start: Date; end: Date } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return null;
+  }
+
+  const start = new Date(`${date}T00:00:00${LIBRARY_UTC_OFFSET}`);
+  if (Number.isNaN(start.getTime())) {
+    return null;
+  }
+
+  // Reject impossible dates such as 2026-02-31, which some engines roll over to March.
+  if (toLibraryTime(start).date !== date) {
+    return null;
+  }
+
+  return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
