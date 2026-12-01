@@ -8,10 +8,11 @@ import { BooksModule } from './books/books.module';
 import { AuthModule } from './auth/auth.module';
 import { BorrowRequestsModule } from './borrow-requests/borrow-requests.module';
 import { BookingsModule } from './bookings/bookings.module';
+import { FinePaymentsModule } from './fine-payments/fine-payments.module';
 
 
 @Module({
-  imports: [PrismaModule, GenresModule, BooksModule, AuthModule, UsersModule, BorrowRequestsModule, BookingsModule],
+  imports: [PrismaModule, GenresModule, BooksModule, AuthModule, UsersModule, BorrowRequestsModule, BookingsModule, FinePaymentsModule],
   controllers: [AppController],
   providers: [AppService],
 })
