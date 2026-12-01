@@ -487,3 +487,29 @@ Both require a valid JWT and the `LIBRARIAN` role (`401` without a token, `403` 
 **Notes.** `note` is the patron's message; `decisionNote` is the librarian's reason (for example why a request was rejected).
 
 **Books with history.** A book that has borrow requests cannot be deleted (`409`), because loan history is protected.
+
+### Spaces and bookings
+
+| Method | Route | Access | Purpose |
+|---|---|---|---|
+| GET | `/spaces` | Public | List bookable spaces |
+| POST | `/bookings` | Logged in | Book a space (`spaceId`, `startsAt`, `endsAt`) |
+| GET | `/bookings/mine` | Logged in | List the caller's bookings |
+| PATCH | `/bookings/:id/cancel` | Owner or librarian | Cancel a booking |
+
+**Times.** `startsAt` and `endsAt` are ISO 8601 timestamps that must include a time zone (for example `2026-12-05T10:00:00+03:00`); values without one are rejected, so the server never guesses.
+
+**Rules** (`api/src/bookings/booking-rules.ts`, pure functions covered by unit tests):
+
+| Rule | Value |
+|---|---|
+| Must start in the future | |
+| Opening hours | 08:00 to 20:00, judged in the library's time zone (`Africa/Nairobi`) rather than the server's |
+| Duration | 30 minutes to 4 hours, within a single day |
+| Advance booking | Up to 30 days ahead |
+
+**Double-booking prevention.** Two bookings overlap when each starts before the other ends (`existing.startsAt < new.endsAt` and `existing.endsAt > new.startsAt`); back-to-back bookings are allowed. `POST /bookings` runs this check with Prisma `findFirst` against `CONFIRMED` bookings and throws `409 Conflict` on overlap. The check and the insert run in one transaction that locks the space's row (`SELECT ... FOR UPDATE`), so two simultaneous requests for the same slot cannot both succeed. The conflict message does not reveal who holds the space.
+
+**Cancelling** sets the status to `CANCELLED` and keeps the record, which frees the slot again. Patrons can cancel their own bookings (someone else's returns `404`); librarians can cancel any booking. Past bookings cannot be cancelled.
+
+As with borrow requests, the user always comes from the JWT, never from the request body.
