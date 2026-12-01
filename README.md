@@ -576,3 +576,193 @@ Librarians manage bookings by finding them here and cancelling with `PATCH /book
 3. Run **Login as Patron** and **Login as Librarian**. Their test scripts store the tokens in `patronToken` and `librarianToken`.
 
 Create requests save the new record's id (`borrowRequestId`, `bookingId`) so approving, returning and cancelling work without copying ids. A collection-level pre-request script generates a booking slot one week ahead (10:00 to 11:30, UTC+3), so booking requests keep working as time passes. Optional query filters are included as unticked parameters.
+
+## Fine payments with M-Pesa
+
+Patrons can pay overdue-book fines from their phone. The API starts an M-Pesa Express (STK Push) request through Safaricom's Daraja API. The patron approves it with their M-Pesa PIN. The fine is marked as paid only after Safaricom confirms the payment.
+
+> Status: tested against the Daraja **sandbox** only. See [Going live](#going-live) before using real money.
+
+### How it works
+
+```
+Patron                API                         Safaricom (Daraja)
+  |  POST /fine-payments  |                              |
+  |---------------------->|  create FinePayment (PENDING)|
+  |                       |  STK Push request ---------->|
+  |                       |<-------- CheckoutRequestID --|
+  |<-- { id, status } ----|                              |
+  |        PIN prompt on the patron's phone <------------|
+  |                       |<---- callback (result) ------|
+  |                       |  SUCCESS: set finePaidAt     |
+  |  GET /fine-payments/:id (polling)                    |
+  |---------------------->|                              |
+  |<-- { status } --------|                              |
+```
+
+1. The patron asks to pay the fine on one returned borrow request, with their phone number.
+2. The API checks the request, copies the **amount from the database**, and saves a `FinePayment` row with status `PENDING`.
+3. The API sends the STK Push. Safaricom shows a PIN prompt on the phone.
+4. Safaricom calls the API callback with the result. The API sets the payment to `SUCCESS` or `FAILED`.
+5. On `SUCCESS`, the API sets `BorrowRequest.finePaidAt` in the same database transaction.
+6. The client polls `GET /fine-payments/:id` until the status is no longer `PENDING`.
+
+If the callback is late or lost, the status route asks Safaricom directly once the payment is more than 20 seconds old.
+
+### Data model
+
+`FinePayment` has one row per payment attempt. A fine can have many attempts, for example after a cancelled prompt.
+
+| Field | Purpose |
+| --- | --- |
+| `status` | `PENDING`, `SUCCESS` or `FAILED` |
+| `amount` | Fine in KES, copied from `BorrowRequest.fineAmount` on the server |
+| `phone` | Phone number in `2547XXXXXXXX` format |
+| `checkoutRequestId` | Safaricom's ID for the request; the callback uses it to find the row. Unique |
+| `merchantRequestId` | Second ID returned by Safaricom |
+| `mpesaReceipt` | M-Pesa receipt code on success. Unique |
+| `resultCode`, `resultDesc` | Result text from Safaricom, useful for debugging |
+| `createdAt`, `completedAt` | Start and end time of the attempt |
+| `borrowRequestId`, `userId` | The fine being paid and the patron paying it |
+
+`BorrowRequest.finePaidAt` is the single source of truth for "is this fine paid".
+
+### Setup
+
+**1. Create a Daraja sandbox app**
+
+1. Sign up or log in at <https://developer.safaricom.co.ke>.
+2. Under **My Apps**, create a sandbox app and enable the M-Pesa Express (Lipa na M-Pesa Online) product.
+3. Copy the **Consumer Key** and **Consumer Secret** from the app's Keys tab.
+4. On the M-Pesa Express API page, copy the sandbox **Passkey**. Confirm the test **shortcode** there too (`174379` in the tutorials this guide was based on).
+
+**2. Set environment variables** in `api/.env` (never commit this file):
+
+| Variable | Description |
+| --- | --- |
+| `MPESA_ENV` | `sandbox` or `production` |
+| `MPESA_CONSUMER_KEY` | From the Daraja app |
+| `MPESA_CONSUMER_SECRET` | From the Daraja app |
+| `MPESA_SHORTCODE` | Business shortcode (sandbox test shortcode in development) |
+| `MPESA_PASSKEY` | Passkey that matches the shortcode |
+| `MPESA_CALLBACK_BASE_URL` | Public `https` address of this API, no trailing slash |
+| `MPESA_CALLBACK_SECRET` | Long random string used in the callback URL |
+
+Generate a secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+```
+
+**3. Expose the callback during development.** Safaricom cannot reach `localhost`. Use a tunnel, for example:
+
+```bash
+ngrok http <api-port>
+```
+
+Put the `https` address in `MPESA_CALLBACK_BASE_URL` and restart the API. A free tunnel address changes every time the tunnel restarts, so update the variable each time.
+
+**4. Run the migration**
+
+```bash
+cd api
+npx prisma migrate dev --name add_fine_payments
+npx prisma generate
+```
+
+### API reference
+
+All routes except the callback need `Authorization: Bearer <JWT>`.
+
+#### `POST /fine-payments`
+
+Starts a payment for the logged-in patron.
+
+Request:
+
+```json
+{ "borrowRequestId": 12, "phone": "0712345678" }
+```
+
+`phone` accepts `07…`, `01…`, `+254…` and `254…` formats.
+
+Response `201`:
+
+```json
+{ "id": 5, "status": "PENDING", "message": "Success. Request accepted for processing" }
+```
+
+The `message` text comes from Safaricom and can differ.
+
+| Status | Reason |
+| --- | --- |
+| `400` | Invalid body or phone number |
+| `404` | Borrow request not found, or it belongs to another patron |
+| `409` | The request is not returned, has no fine, the fine is already paid, or a payment is already in progress |
+| `502` | Safaricom rejected the request or could not be reached |
+| `500` | M-Pesa environment variables are missing |
+
+A new attempt is blocked for 2 minutes while an earlier attempt is still `PENDING`.
+
+#### `GET /fine-payments/:id`
+
+Returns the state of one payment. Only the patron who started it can read it.
+
+```json
+{ "id": 5, "status": "SUCCESS", "amount": 80, "resultDesc": "The service request is processed successfully." }
+```
+
+Poll every 3 to 5 seconds. Stop when `status` is `SUCCESS` or `FAILED`, or after about 2 minutes.
+
+#### `POST /fine-payments/callback/:secret`
+
+Called by Safaricom, not by the client. There is no JWT. A wrong `secret` returns `404`. A valid call always answers `200` with `{ "ResultCode": 0, "ResultDesc": "Accepted" }` so Safaricom does not retry. Errors while processing are logged on the server.
+
+### Security notes
+
+- **The server sets the amount.** The client sends only an ID and a phone number.
+- **Ownership check.** A patron can only pay and read their own payments.
+- **Callback checks.** Safaricom does not sign callbacks, so the API checks three things: the secret in the URL, a matching pending `checkoutRequestId`, and that the paid amount equals the amount requested.
+- **Safe to repeat.** Updates only apply to rows that are still `PENDING`, so a repeated callback or status check changes nothing.
+- **Secrets.** Keep all `MPESA_*` values out of git and out of logs. Do not paste them into chat or issue trackers.
+
+### Testing
+
+1. Create a returned borrow request with a fine (approve it, then return it after the due date).
+2. Log in as that patron and copy the JWT.
+3. `POST /fine-payments` with a Safaricom number you own.
+4. Check that a `FinePayment` row exists with status `PENDING` and a `checkoutRequestId`.
+5. Complete the PIN prompt, then `GET /fine-payments/:id`. Expected: `SUCCESS`, and `finePaidAt` is set on the borrow request.
+6. Repeat and cancel the prompt. Expected: `FAILED`, and `finePaidAt` stays empty.
+7. `POST /fine-payments/callback/wrong-secret`. Expected: `404`.
+8. Try another patron's request, a request with no fine, and an already-paid fine. Expected: `404` or `409`.
+
+### Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| `500 Payments are not configured` | A `MPESA_*` variable is missing in `api/.env`, or the API was not restarted |
+| `502` on start | Wrong consumer key, secret, passkey or shortcode; check the API console log for Safaricom's response |
+| Payment stays `PENDING` | Callback not arriving (tunnel down or address changed). The status route checks Safaricom after 20 seconds |
+| Callback returns `404` | Secret in the callback URL does not match `MPESA_CALLBACK_SECRET` |
+| `409 payment already in progress` | Wait about 2 minutes or finish the open prompt |
+
+### Going live
+
+The sandbox only simulates payments. For real money:
+
+- Apply for production access through the Daraja portal and use your own production shortcode, passkey and credentials.
+- Set `MPESA_ENV=production`.
+- Use a permanent public `https` address for `MPESA_CALLBACK_BASE_URL`, not a tunnel.
+- Check Safaricom's current go-live requirements on the Daraja portal, since they can change.
+
+### Code layout
+
+```
+api/src/fine-payments/
+├── dto/start-fine-payment.dto.ts   request validation
+├── mpesa.service.ts                Daraja calls only (token, STK Push, STK query)
+├── fine-payments.service.ts        payment rules and database updates
+├── fine-payments.controller.ts     routes and callback secret check
+└── fine-payments.module.ts
+```
