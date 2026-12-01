@@ -9,6 +9,8 @@ import ReadingListPage from './pages/ReadingListPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import SpaceBookingPage from './pages/SpaceBookingPage'
+import MyRequestsPage from './pages/MyRequestsPage'
+
 
 function App() {
   return (
@@ -28,6 +30,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <SpaceBookingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-requests"
+              element={
+                <ProtectedRoute>
+                  <MyRequestsPage />
                 </ProtectedRoute>
               }
             />
