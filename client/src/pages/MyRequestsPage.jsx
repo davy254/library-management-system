@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import axios from 'axios'
 import api from '../api/client'
 import { getApiErrorMessage } from '../utils/apiErrors'
+import PayFine from '../components/PayFine'
 
 const STATUS_LABELS = {
   PENDING: 'Pending',
@@ -52,6 +53,14 @@ function MyRequestsPage() {
 
     return () => controller.abort()
   }, [attempt])
+
+    // Reloads the list without the "Loading…" screen, so the success message stays visible.
+  const refreshRequests = () => {
+    api
+      .get('/borrow-requests/mine')
+      .then((res) => setRequests(res.data))
+      .catch(() => {})
+  }
 
   return (
     <main className="mx-auto max-w-3xl p-6">
@@ -147,10 +156,19 @@ function MyRequestsPage() {
                 </dl>
 
                 {request.fineAmount > 0 && (
-                  <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-                    Fine: KES {request.fineAmount.toLocaleString()} ·{' '}
-                    {request.finePaidAt ? 'Paid' : 'Unpaid'}
-                  </p>
+                  <div className="mt-3 space-y-2">
+                    <p
+                      className={`rounded-lg px-3 py-2 text-sm ${
+                        request.finePaidAt
+                          ? 'bg-green-50 text-green-800'
+                          : 'bg-red-50 text-red-700'
+                      }`}
+                    >
+                      Fine: KES {request.fineAmount.toLocaleString()} ·{' '}
+                      {request.finePaidAt ? 'Paid' : 'Unpaid'}
+                    </p>
+                    <PayFine request={request} onPaid={refreshRequests} />
+                  </div>
                 )}
 
                 {request.decisionNote && (

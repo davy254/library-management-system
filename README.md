@@ -113,6 +113,9 @@ Public routes need no token. Routes marked **Librarian** need a `Authorization: 
 | GET | `/books` (`genreId`, `search`, `page`, `limit`) | Public |
 | GET | `/books/:id` | Public |
 | POST, PATCH, DELETE | `/books`, `/books/:id` | Librarian |
+| `POST` | `/fine-payments` | Patron | Start an M-Pesa STK Push for a returned request's fine (`{ borrowRequestId, phone }`) |
+| `GET` | `/fine-payments/:id` | Patron (owner) | Payment status: `PENDING`, `SUCCESS` or `FAILED` |
+| `POST` | `/fine-payments/callback/:secret` | Safaricom | Receives the payment result; the secret in the URL must match `MPESA_CALLBACK_SECRET` |
 
 ### Auth decisions
 
@@ -435,6 +438,18 @@ Librarians get an **Admin** link in the navbar with two pages, both built on the
 After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies are available" when approving the last copy, or a conflict when two librarians act on the same request).
 
 **Access control:** `AdminRoute` wraps `ProtectedRoute` and shows "Librarians only" to logged-in users who are not librarians. This is a usability feature only: the API verifies the role from the signed JWT on every admin request (`403` otherwise), so editing the role in browser storage reveals the page but not any data. The role comes from the user object saved at login, so a newly promoted librarian must log in again.
+
+### Paying fines with M-Pesa (stretch)
+
+On **My requests**, a returned book with an unpaid fine shows a **Pay fine** button. The patron enters a Safaricom number and approves the M-Pesa prompt on their phone. The page then shows **Paid** automatically.
+
+| Step | What happens |
+|---|---|
+| Start | The form sends only the request ID and phone number to `POST /fine-payments`; the server reads the fine amount from the database, never from the browser |
+| Wait | The page polls `GET /fine-payments/:id` every 4 seconds for up to 2 minutes; the server also asks Safaricom directly if the callback is slow |
+| Finish | On `SUCCESS` the list reloads and the fine shows **Paid**; on `FAILED` the form returns with the reason so the patron can try again |
+
+The fine is marked paid only after Safaricom confirms the payment, so a cancelled prompt or wrong PIN leaves it unpaid. The phone number is checked in the browser for a quick message and again on the server.
 
 
 
