@@ -16,6 +16,9 @@ function AdminTabs() {
       <NavLink to="/admin/bookings" className={tabClass}>
         Bookings
       </NavLink>
+      <NavLink to="/admin/payments" className={tabClass}>
+        Fine payments
+      </NavLink>
     </nav>
   )
 }

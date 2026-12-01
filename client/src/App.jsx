@@ -14,6 +14,7 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import AdminRoute from './components/AdminRoute'
 import AdminBorrowRequestsPage from './pages/AdminBorrowRequestsPage'
 import AdminBookingsPage from './pages/AdminBookingsPage'
+import AdminPaymentsPage from './pages/AdminPaymentsPage'
 
 
 function App() {
@@ -67,6 +68,14 @@ function App() {
               element={
                 <AdminRoute>
                   <AdminBookingsPage />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/payments"
+              element={
+                <AdminRoute>
+                  <AdminPaymentsPage />
                 </AdminRoute>
               }
             />

@@ -116,6 +116,7 @@ Public routes need no token. Routes marked **Librarian** need a `Authorization: 
 | `POST` | `/fine-payments` | Patron | Start an M-Pesa STK Push for a returned request's fine (`{ borrowRequestId, phone }`) |
 | `GET` | `/fine-payments/:id` | Patron (owner) | Payment status: `PENDING`, `SUCCESS` or `FAILED` |
 | `POST` | `/fine-payments/callback/:secret` | Safaricom | Receives the payment result; the secret in the URL must match `MPESA_CALLBACK_SECRET` |
+| `GET` | `/admin/fine-payments` | Librarian | List fine payments with `status`, `page` and `limit`; returns `{ data, meta }` where `meta.collected` is the total of all successful payments |
 
 ### Auth decisions
 
@@ -177,6 +178,7 @@ The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts
 | `/my-bookings` | `MyBookingsPage` | Requires login |
 | `/admin/requests` | `AdminBorrowRequestsPage` | Librarians only |
 | `/admin/bookings` | `AdminBookingsPage` | Librarians only |
+| `/admin/payments` | `AdminPaymentsPage` | Librarians only |
 
 `<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
 
@@ -428,12 +430,13 @@ Guests can build a reading list before they have an account. When they **log in 
 
 ### Admin pages (stretch)
 
-Librarians get an **Admin** link in the navbar with two pages, both built on the admin API routes:
+Librarians get an **Admin** link in the navbar with three pages, both built on the admin API routes:
 
 | Page | Features |
 |---|---|
 | `/admin/requests` | Filter by status (Pending, On loan, Overdue, Returned, Rejected, All); **Approve**, **Reject** (with an optional reason shown to the patron) and **Mark returned**; shows the patron, due date and any fine; paginated |
 | `/admin/bookings` | Filter by space, date, status and "upcoming only"; shows who booked each space; **Cancel booking**; paginated |
+| `/admin/payments` | Filter by status (All, Paid, Failed, Pending); shows the patron, book, amount, M-Pesa receipt code and time; masked phone number; total collected; paginated |
 
 After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies are available" when approving the last copy, or a conflict when two librarians act on the same request).
 
@@ -595,6 +598,8 @@ Create requests save the new record's id (`borrowRequestId`, `bookingId`) so app
 ## Fine payments with M-Pesa
 
 Patrons can pay overdue-book fines from their phone. The API starts an M-Pesa Express (STK Push) request through Safaricom's Daraja API. The patron approves it with their M-Pesa PIN. The fine is marked as paid only after Safaricom confirms the payment.
+
+Librarians never see full phone numbers: the API masks them (`2547***678`). A payment stays `PENDING` until the callback arrives or the patron's page checks its status, so abandoned attempts can remain pending. A scheduled job that checks stale pending payments would be a sensible next improvement.
 
 > Status: tested against the Daraja **sandbox** only. See [Going live](#going-live) before using real money.
 
