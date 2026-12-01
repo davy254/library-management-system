@@ -4,15 +4,30 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { BookingStatus, Role } from '../generated/prisma/client';
+import { BookingStatus, Prisma, Role } from '../generated/prisma/client';
 import type { AuthUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
-import { getBookingWindowError } from './booking-rules';
+import { getBookingWindowError, libraryDayRange } from './booking-rules';
 import { CreateBookingDto } from './dto/create-booking.dto';
+
 
 const bookingInclude = {
   space: { select: { id: true, name: true, capacity: true } },
 } as const;
+
+const adminBookingInclude = {
+  space: { select: { id: true, name: true, capacity: true } },
+  user: { select: { id: true, name: true, email: true } },
+} as const;
+
+interface FindAllParams {
+  spaceId?: number;
+  status?: BookingStatus;
+  date?: string;
+  upcoming: boolean;
+  page: number;
+  limit: number;
+}
 
 @Injectable()
 export class BookingsService {
@@ -71,6 +86,61 @@ export class BookingsService {
       include: bookingInclude,
       orderBy: { startsAt: 'desc' },
     });
+  }
+
+    async findAll({ spaceId, status, date, upcoming, page, limit }: FindAllParams) {
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+
+    const conditions: Prisma.BookingWhereInput[] = [];
+
+    if (spaceId) {
+      conditions.push({ spaceId });
+    }
+    if (status) {
+      conditions.push({ status });
+    }
+    if (date) {
+      const range = libraryDayRange(date);
+      if (!range) {
+        throw new BadRequestException(
+          'date must be a real calendar date in the form YYYY-MM-DD',
+        );
+      }
+      conditions.push({
+        startsAt: { lt: range.end },
+        endsAt: { gt: range.start },
+      });
+    }
+    if (upcoming) {
+      conditions.push({
+        status: BookingStatus.CONFIRMED,
+        endsAt: { gt: new Date() },
+      });
+    }
+
+    const where: Prisma.BookingWhereInput = { AND: conditions };
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.booking.findMany({
+        where,
+        include: adminBookingInclude,
+        orderBy: { startsAt: date || upcoming ? 'asc' : 'desc' },
+        skip: (safePage - 1) * safeLimit,
+        take: safeLimit,
+      }),
+      this.prisma.booking.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        total,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: Math.ceil(total / safeLimit),
+      },
+    };
   }
 
   async cancel(id: number, user: AuthUser) {

@@ -513,3 +513,25 @@ Both require a valid JWT and the `LIBRARIAN` role (`401` without a token, `403` 
 **Cancelling** sets the status to `CANCELLED` and keeps the record, which frees the slot again. Patrons can cancel their own bookings (someone else's returns `404`); librarians can cancel any booking. Past bookings cannot be cancelled.
 
 As with borrow requests, the user always comes from the JWT, never from the request body.
+
+### Admin bookings (librarian only)
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/admin/bookings` | List all bookings with the space and the person who booked |
+
+Requires a valid JWT and the `LIBRARIAN` role (`401` without a token, `403` for patrons).
+
+| Query parameter | Meaning |
+|---|---|
+| `spaceId` | Only bookings for one space |
+| `status` | `CONFIRMED` or `CANCELLED` (anything else returns `400`) |
+| `date` | `YYYY-MM-DD`: bookings that fall on that day **at the library** (`Africa/Nairobi`) |
+| `upcoming=true` | Confirmed bookings that have not finished yet, soonest first |
+| `page`, `limit` | Pagination (default 20 per page, maximum 100) |
+
+All filters can be combined; each one narrows the result. The response is `{ data, meta }` with `meta.total`, `page`, `limit` and `totalPages`. Each booking includes `space` (id, name, capacity) and `user` (id, name, email); password hashes are never selected.
+
+A "day" is calculated in the library's time zone, not UTC: `2026-12-05` runs from `2026-12-04T21:00:00Z` to `2026-12-05T21:00:00Z`. The helper uses a fixed `+03:00` offset, which is correct because Kenya does not observe daylight saving; a zone with daylight saving would need a different implementation.
+
+Librarians manage bookings by finding them here and cancelling with `PATCH /bookings/:id/cancel`, which allows a librarian to cancel any booking.
