@@ -29,6 +29,12 @@ enum BookingStatus {
   CANCELLED
 }
 
+enum FinePaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
 model User {
   id             Int             @id @default(autoincrement())
   email          String          @unique
@@ -39,6 +45,7 @@ model User {
   password       String
   borrowRequests BorrowRequest[]
   bookings       Booking[]
+  finePayments   FinePayment[]
 }
 
 model Genre {
@@ -97,6 +104,7 @@ model BorrowRequest {
 
   @@index([userId])
   @@index([bookId, status])
+  finePayments FinePayment[]
 }
 
 model Space {
@@ -121,5 +129,28 @@ model Booking {
   user   User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([spaceId, startsAt, endsAt])
+  @@index([userId])
+}
+
+model FinePayment {
+  id                Int               @id @default(autoincrement())
+  status            FinePaymentStatus @default(PENDING)
+  amount            Int
+  phone             String
+  checkoutRequestId String?           @unique
+  merchantRequestId String?
+  mpesaReceipt      String?           @unique
+  resultCode        Int?
+  resultDesc        String?
+  createdAt         DateTime          @default(now())
+  completedAt       DateTime?
+
+  borrowRequestId Int
+  borrowRequest   BorrowRequest @relation(fields: [borrowRequestId], references: [id], onDelete: Restrict)
+
+  userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([borrowRequestId, status])
   @@index([userId])
 }
