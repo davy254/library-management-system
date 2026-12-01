@@ -4,7 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { BorrowStatus, FinePaymentStatus } from '../generated/prisma/client';
+import { BorrowStatus, FinePaymentStatus , Prisma} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MpesaService } from './mpesa.service';
 
@@ -32,6 +32,17 @@ interface StkCallbackBody {
 function toMsisdn(raw: string): string {
   const digits = raw.replace(/[\s+]/g, '');
   return digits.startsWith('0') ? `254${digits.slice(1)}` : digits;
+}
+
+interface FindPaymentsParams {
+  status?: FinePaymentStatus;
+  page: number;
+  limit: number;
+}
+
+/** 254712345678 becomes 2547***678, so librarians never see full numbers. */
+function maskPhone(phone: string): string {
+  return `${phone.slice(0, 4)}***${phone.slice(-3)}`;
 }
 
 @Injectable()
@@ -147,6 +158,59 @@ export class FinePaymentsService {
       status: payment.status,
       amount: payment.amount,
       resultDesc: payment.resultDesc,
+    };
+  }
+
+
+    async findAll({ status, page, limit }: FindPaymentsParams) {
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const where: Prisma.FinePaymentWhereInput = status ? { status } : {};
+
+    const [rows, total, collected] = await this.prisma.$transaction([
+      this.prisma.finePayment.findMany({
+        where,
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          borrowRequest: {
+            select: {
+              id: true,
+              book: { select: { id: true, title: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (safePage - 1) * safeLimit,
+        take: safeLimit,
+      }),
+      this.prisma.finePayment.count({ where }),
+      this.prisma.finePayment.aggregate({
+        where: { status: FinePaymentStatus.SUCCESS },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    return {
+      data: rows.map((p) => ({
+        id: p.id,
+        status: p.status,
+        amount: p.amount,
+        phoneMasked: maskPhone(p.phone),
+        mpesaReceipt: p.mpesaReceipt,
+        resultDesc: p.resultDesc,
+        createdAt: p.createdAt,
+        completedAt: p.completedAt,
+        borrowRequestId: p.borrowRequestId,
+        user: p.user,
+        book: p.borrowRequest.book,
+      })),
+      meta: {
+        total,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: Math.ceil(total / safeLimit),
+        collected: collected._sum.amount ?? 0,
+      },
     };
   }
 
