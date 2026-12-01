@@ -47,7 +47,14 @@ function Navbar() {
 
           {isAuthenticated ? (
             <>
-              <span className="hidden px-2 text-sm text-slate-500 sm:inline">
+              <NavLink to="/my-requests" className={linkClass}>
+                My requests
+              </NavLink>
+              <NavLink to="/my-bookings" className={linkClass}>
+                My bookings
+              </NavLink>
+
+              <span className="hidden px-2 text-sm text-slate-500 lg:inline">
                 {user?.name ?? 'Account'}
               </span>
               <button
