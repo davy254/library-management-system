@@ -535,3 +535,23 @@ All filters can be combined; each one narrows the result. The response is `{ dat
 A "day" is calculated in the library's time zone, not UTC: `2026-12-05` runs from `2026-12-04T21:00:00Z` to `2026-12-05T21:00:00Z`. The helper uses a fixed `+03:00` offset, which is correct because Kenya does not observe daylight saving; a zone with daylight saving would need a different implementation.
 
 Librarians manage bookings by finding them here and cancelling with `PATCH /bookings/:id/cancel`, which allows a librarian to cancel any booking.
+
+### Postman collection
+
+`docs/postman_collection.json` contains a request for every endpoint, including the expected-failure cases (`401`, `403`, `404`, `409`, `400`).
+
+| Folder | Contents |
+|---|---|
+| Auth | Register, login, and logins for a patron and a librarian account |
+| Genres, Books, Users | Catalog and profile endpoints |
+| Borrow Requests | Create (plus duplicate, unknown-book and no-token cases), list my requests |
+| Admin - Borrow Requests | List with filters, approve, reject, mark returned, and a patron-forbidden case |
+| Spaces & Bookings | List spaces, create bookings (plus conflict, missing time zone, no-token cases), my bookings, cancel |
+| Admin - Bookings | List with filters (`spaceId`, `status`, `date`, `upcoming`), cancel any booking |
+
+**Using it:**
+1. Import the collection into Postman.
+2. In the collection's **Variables** tab, set the *current values* of `patronEmail`, `patronPassword`, `librarianEmail` and `librarianPassword` to real accounts (a librarian is a normal account promoted in the database).
+3. Run **Login as Patron** and **Login as Librarian**. Their test scripts store the tokens in `patronToken` and `librarianToken`.
+
+Create requests save the new record's id (`borrowRequestId`, `bookingId`) so approving, returning and cancelling work without copying ids. A collection-level pre-request script generates a booking slot one week ahead (10:00 to 11:30, UTC+3), so booking requests keep working as time passes. Optional query filters are included as unticked parameters.
