@@ -170,6 +170,7 @@ The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts
 | `/register` | `RegisterPage` | Public (logged-in users are redirected) |
 | `/book-space` | `SpaceBookingPage` | Requires login |
 | `*` | Not found | Public |
+| `/my-requests` | `MyRequestsPage` | Requires login |
 
 `<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
 
@@ -284,6 +285,14 @@ Components use the `useReadingList()` hook, which exposes `books`, `count`, `isI
 
 **Design decision:** only a small snapshot of each book is stored (`id`, `title`, `author`, genre name). This lets the reading list render without extra API calls, at the cost of showing the details as they were when the book was added.
 
+### Borrow requests from the reading list
+
+On `/reading-list`, a logged-in patron can send a borrow request for every saved book (`POST /borrow-requests`, one request per book). Guests see **Log in to request** and are brought back to the list after logging in, where their guest list is merged into their account.
+
+Requests are sent with `Promise.allSettled`, so each book gets its own result: books that were requested leave the list, while books that failed (for example a duplicate request) stay, with the server's reason shown next to the title. The user id is never sent; the API reads it from the JWT. A `401` response (expired or rejected token) logs the user out.
+
+`/my-requests` (login required) shows the patron's requests with their status (`Pending`, `Approved`, `Rejected`, `Returned`), due and return dates, an **Overdue** badge, any fine, and the librarian's note.
+
 ### Navbar
 
 `client/src/components/Navbar.jsx` is rendered on every page inside `App.jsx`. It reads `count` from `useReadingList()` and shows it as a badge on the **Reading list** link, so the number stays in sync with the list without any props being passed down. The current page's link is highlighted with `NavLink`, and the badge is also announced to screen readers ("3 books saved").
@@ -369,21 +378,11 @@ Because the guard reads the session from context, it reacts immediately to loggi
 
 ### Space booking form
 
-`client/src/pages/SpaceBookingPage.jsx` (login required) is a controlled form with a **space dropdown** and **date**, **start time** and **end time** inputs. It validates before submitting and shows an error under each invalid field.
+`client/src/pages/SpaceBookingPage.jsx` (login required) is a controlled form with a **space dropdown** and **date**, **start time** and **end time** inputs. The spaces are loaded from `GET /spaces`, and submitting sends `POST /bookings`.
 
-| Rule | Detail |
-|---|---|
-| Required | Space, date, start and end time |
-| Date | Today up to 30 days ahead |
-| Today's bookings | The start time cannot already have passed |
-| Opening hours | 08:00 to 20:00 |
-| Duration | End after start; between 30 minutes and 4 hours |
+Client-side validation (shown under each field) mirrors the API's rules for fast feedback: required fields, today up to 30 days ahead, opening hours 08:00 to 20:00, a start time that has not passed, and a duration of 30 minutes to 4 hours. The server enforces the same rules itself, and is the final authority on conflicts: a `409` (the space is already booked) is shown under the start time field with the server's message.
 
-Related fields are validated together (for example the end time depends on the start time), and changing a field clears the errors that depended on it.
-
-**Dates:** date strings are built from local date parts rather than `toISOString()`, which converts to UTC and can return the wrong day near midnight. Dates are displayed by parsing `YYYY-MM-DDT00:00` (local time) for the same reason.
-
-**Current limitation:** the API does not have a bookings endpoint yet, so submitting only simulates a request (`submitBooking()` in the page) and shows a confirmation. Connecting a real endpoint means replacing that one function with an `api.post(...)` call.
+**Time zones:** the times entered are library times, so they are sent with the library's fixed `+03:00` offset (Kenya has no daylight saving), and confirmations are displayed in `Africa/Nairobi` regardless of the browser's time zone. An expired or rejected token (`401`) logs the user out.
 
 ### Shared form field
 
@@ -407,15 +406,10 @@ Guests can build a reading list before they have an account. When they **log in 
 
 ### Known limitations
 - Reading lists are stored per user in this browser's `localStorage`, not on the server, so they do not follow a user to another device.
-- The space booking form validates and confirms but does not save anything, because the API has no bookings endpoint yet.
 - The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
 - Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
 
-### Known limitations
-- Reading lists are stored per user in this browser's `localStorage`, not on the server, so they do not follow a user to another device.
-- The space booking form validates and confirms but does not save anything, because the API has no bookings endpoint yet.
-- The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
-- Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
+
 
 ## Fine calculation
 

@@ -1,24 +1,20 @@
 // Controlled form: every value lives in the `form` state object.
 // Fields (rendered through FormField): space (<select> dropdown),
 // date (<input type="date">), startTime and endTime (<input type="time">).
-
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import axios from 'axios'
+import api from '../api/client'
 import FormField from '../components/FormField'
 import { useAuth } from '../context/AuthContext'
-
-const SPACES = [
-  { id: 'study-room-a', name: 'Study Room A (4 people)' },
-  { id: 'study-room-b', name: 'Study Room B (6 people)' },
-  { id: 'meeting-room', name: 'Meeting Room (10 people)' },
-  { id: 'computer-lab', name: 'Computer Lab (20 seats)' },
-  { id: 'quiet-zone', name: 'Quiet Reading Zone' },
-]
+import { getApiErrorMessage } from '../utils/apiErrors'
 
 const OPENING = '08:00'
 const CLOSING = '20:00'
 const MIN_MINUTES = 30
 const MAX_MINUTES = 240
 const MAX_DAYS_AHEAD = 30
+const LIBRARY_TIME_ZONE = 'Africa/Nairobi'
+const LIBRARY_UTC_OFFSET = '+03:00'
 
 const EMPTY_FORM = { space: '', date: '', startTime: '', endTime: '' }
 
@@ -46,6 +42,27 @@ function lastBookableDay(now) {
   return toDateString(
     new Date(now.getFullYear(), now.getMonth(), now.getDate() + MAX_DAYS_AHEAD),
   )
+}
+
+// The form's times are library times, so send them with the library's offset.
+const toLibraryIso = (date, time) => `${date}T${time}:00${LIBRARY_UTC_OFFSET}`
+
+function formatDate(iso) {
+  return new Date(iso).toLocaleDateString(undefined, {
+    timeZone: LIBRARY_TIME_ZONE,
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+}
+
+function formatTime(iso) {
+  return new Date(iso).toLocaleTimeString('en-GB', {
+    timeZone: LIBRARY_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function validate(form, now = new Date()) {
@@ -90,25 +107,11 @@ function validate(form, now = new Date()) {
   return errors
 }
 
-// Stand-in for the real API call. When the backend has a bookings endpoint,
-// replace the body with: return (await api.post('/bookings', payload)).data
-function submitBooking(payload) {
-  return new Promise((resolve) => {
-    setTimeout(() => resolve(payload), 700)
-  })
-}
-
-function formatDate(dateString) {
-  return new Date(`${dateString}T00:00`).toLocaleDateString(undefined, {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
-}
-
 function SpaceBookingPage() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const [spaces, setSpaces] = useState([])
+  const [spacesStatus, setSpacesStatus] = useState('loading')
+  const [spacesAttempt, setSpacesAttempt] = useState(0)
   const [form, setForm] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
@@ -116,6 +119,25 @@ function SpaceBookingPage() {
   const [confirmation, setConfirmation] = useState(null)
 
   const now = new Date()
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    setSpacesStatus('loading')
+
+    api
+      .get('/spaces', { signal: controller.signal })
+      .then((res) => {
+        setSpaces(res.data)
+        setSpacesStatus('ready')
+      })
+      .catch((err) => {
+        if (axios.isCancel(err)) return
+        setSpacesStatus('error')
+      })
+
+    return () => controller.abort()
+  }, [spacesAttempt])
 
   const handleChange = (e) => {
     const { name, value } = e.target
@@ -143,13 +165,33 @@ function SpaceBookingPage() {
     setFormError('')
 
     try {
-      const booking = await submitBooking({ ...form })
-      const space = SPACES.find((item) => item.id === booking.space)
-      setConfirmation({ ...booking, spaceName: space?.name ?? booking.space })
+      const res = await api.post('/bookings', {
+        spaceId: Number(form.space),
+        startsAt: toLibraryIso(form.date, form.startTime),
+        endsAt: toLibraryIso(form.date, form.endTime),
+      })
+      setConfirmation(res.data)
       setForm(EMPTY_FORM)
       setErrors({})
-    } catch {
-      setFormError('Could not complete the booking. Please try again.')
+    } catch (err) {
+      const status = err.response?.status
+
+      if (status === 401) {
+        logout()
+        return
+      }
+
+      const message = getApiErrorMessage(
+        err,
+        'Could not complete the booking. Please try again.',
+      )
+
+      if (status === 409) {
+        setErrors({ startTime: message })
+        document.getElementById('startTime')?.focus()
+      } else {
+        setFormError(message)
+      }
     } finally {
       setSubmitting(false)
     }
@@ -162,7 +204,7 @@ function SpaceBookingPage() {
           role="status"
           className="rounded-xl border border-green-200 bg-green-50 p-8"
         >
-          <h1 className="text-2xl font-bold text-green-900">Booking request received</h1>
+          <h1 className="text-2xl font-bold text-green-900">Booking confirmed</h1>
           <dl className="mt-6 space-y-3 text-sm text-green-900">
             <div className="flex justify-between gap-4">
               <dt className="font-medium">Name</dt>
@@ -170,23 +212,19 @@ function SpaceBookingPage() {
             </div>
             <div className="flex justify-between gap-4">
               <dt className="font-medium">Space</dt>
-              <dd>{confirmation.spaceName}</dd>
+              <dd>{confirmation.space?.name}</dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="font-medium">Date</dt>
-              <dd>{formatDate(confirmation.date)}</dd>
+              <dd>{formatDate(confirmation.startsAt)}</dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="font-medium">Time</dt>
               <dd>
-                {confirmation.startTime} – {confirmation.endTime}
+                {formatTime(confirmation.startsAt)} – {formatTime(confirmation.endsAt)}
               </dd>
             </div>
           </dl>
-          <p className="mt-6 rounded-lg bg-white/70 px-3 py-2 text-xs text-green-800">
-            Demo only: there is no bookings endpoint yet, so this request was
-            not saved on the server.
-          </p>
           <button
             type="button"
             onClick={() => setConfirmation(null)}
@@ -199,6 +237,13 @@ function SpaceBookingPage() {
     )
   }
 
+  const spacePlaceholder =
+    spacesStatus === 'loading'
+      ? 'Loading spaces…'
+      : spacesStatus === 'error'
+        ? 'Spaces unavailable'
+        : 'Choose a space…'
+
   return (
     <main className="mx-auto max-w-2xl p-6">
       <div className="mb-6">
@@ -208,6 +253,22 @@ function SpaceBookingPage() {
           {user?.name ? `, ${user.name}` : ''}.
         </p>
       </div>
+
+      {spacesStatus === 'error' && (
+        <div
+          role="alert"
+          className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          Could not load the list of spaces.{' '}
+          <button
+            type="button"
+            onClick={() => setSpacesAttempt((n) => n + 1)}
+            className="font-medium underline"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -221,11 +282,12 @@ function SpaceBookingPage() {
           value={form.space}
           onChange={handleChange}
           error={errors.space}
+          disabled={spacesStatus !== 'ready'}
         >
-          <option value="">Choose a space…</option>
-          {SPACES.map((space) => (
+          <option value="">{spacePlaceholder}</option>
+          {spaces.map((space) => (
             <option key={space.id} value={space.id}>
-              {space.name}
+              {space.name} (up to {space.capacity})
             </option>
           ))}
         </FormField>
