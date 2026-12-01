@@ -1,12 +1,14 @@
 // Controlled form: every value lives in the `form` state object.
 // Fields (rendered through FormField): space (<select> dropdown),
 // date (<input type="date">), startTime and endTime (<input type="time">).
+
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import api from '../api/client'
 import FormField from '../components/FormField'
 import { useAuth } from '../context/AuthContext'
 import { getApiErrorMessage } from '../utils/apiErrors'
+import { Link } from 'react-router-dom'
 
 const OPENING = '08:00'
 const CLOSING = '20:00'
@@ -225,10 +227,18 @@ function SpaceBookingPage() {
               </dd>
             </div>
           </dl>
+
+          <Link
+            to="/my-bookings"
+            className="mt-6 mr-3 inline-block rounded-lg border border-green-700 px-4 py-2 text-sm font-medium text-green-800 hover:bg-green-100"
+          >
+            View my bookings
+          </Link>
+
           <button
             type="button"
             onClick={() => setConfirmation(null)}
-            className="mt-6 rounded-lg bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2"
+            className="mt-6 inline-block rounded-lg bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2"
           >
             Book another space
           </button>

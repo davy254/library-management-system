@@ -171,6 +171,7 @@ The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts
 | `/book-space` | `SpaceBookingPage` | Requires login |
 | `*` | Not found | Public |
 | `/my-requests` | `MyRequestsPage` | Requires login |
+| `/my-bookings` | `MyBookingsPage` | Requires login |
 
 `<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
 
@@ -292,6 +293,17 @@ On `/reading-list`, a logged-in patron can send a borrow request for every saved
 Requests are sent with `Promise.allSettled`, so each book gets its own result: books that were requested leave the list, while books that failed (for example a duplicate request) stay, with the server's reason shown next to the title. The user id is never sent; the API reads it from the JWT. A `401` response (expired or rejected token) logs the user out.
 
 `/my-requests` (login required) shows the patron's requests with their status (`Pending`, `Approved`, `Rejected`, `Returned`), due and return dates, an **Overdue** badge, any fine, and the librarian's note.
+
+### My requests and my bookings
+
+Logged-in patrons see two extra navbar links:
+
+| Link | Page | Shows |
+|---|---|---|
+| **My requests** | `MyRequestsPage` | Borrow requests with status, due and return dates, an **Overdue** badge, any fine and the librarian's note |
+| **My bookings** | `MyBookingsPage` | Upcoming bookings (with a **Cancel booking** button) and past or cancelled ones |
+
+Both pages load the caller's own data (`GET /borrow-requests/mine` and `GET /bookings/mine`), so a patron can never see another person's records. Whether a booking is "upcoming" or "completed" is calculated from its end time rather than stored. Cancelling uses `PATCH /bookings/:id/cancel` and updates the page from the server's response, freeing the slot for others. Booking times are displayed in library time (`Africa/Nairobi`).
 
 ### Navbar
 
