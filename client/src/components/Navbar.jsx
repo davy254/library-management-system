@@ -54,6 +54,12 @@ function Navbar() {
                 My bookings
               </NavLink>
 
+              {user?.role === 'LIBRARIAN' && (
+                <NavLink to="/admin" className={linkClass}>
+                  Admin
+                </NavLink>
+              )}
+
               <span className="hidden px-2 text-sm text-slate-500 lg:inline">
                 {user?.name ?? 'Account'}
               </span>

@@ -1,4 +1,3 @@
-import { Link, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ReadingListProvider } from './context/ReadingListContext'
 import Navbar from './components/Navbar'
@@ -11,6 +10,10 @@ import RegisterPage from './pages/RegisterPage'
 import SpaceBookingPage from './pages/SpaceBookingPage'
 import MyRequestsPage from './pages/MyRequestsPage'
 import MyBookingsPage from './pages/MyBookingsPage'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import AdminRoute from './components/AdminRoute'
+import AdminBorrowRequestsPage from './pages/AdminBorrowRequestsPage'
+import AdminBookingsPage from './pages/AdminBookingsPage'
 
 
 function App() {
@@ -48,6 +51,23 @@ function App() {
                 <ProtectedRoute>
                   <MyBookingsPage />
                 </ProtectedRoute>
+              }
+            />
+            <Route path="/admin" element={<Navigate to="/admin/requests" replace />} />
+            <Route
+              path="/admin/requests"
+              element={
+                <AdminRoute>
+                  <AdminBorrowRequestsPage />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/bookings"
+              element={
+                <AdminRoute>
+                  <AdminBookingsPage />
+                </AdminRoute>
               }
             />
             <Route

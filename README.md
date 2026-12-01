@@ -172,6 +172,8 @@ The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts
 | `*` | Not found | Public |
 | `/my-requests` | `MyRequestsPage` | Requires login |
 | `/my-bookings` | `MyBookingsPage` | Requires login |
+| `/admin/requests` | `AdminBorrowRequestsPage` | Librarians only |
+| `/admin/bookings` | `AdminBookingsPage` | Librarians only |
 
 `<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
 
@@ -420,6 +422,19 @@ Guests can build a reading list before they have an account. When they **log in 
 - Reading lists are stored per user in this browser's `localStorage`, not on the server, so they do not follow a user to another device.
 - The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
 - Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
+
+### Admin pages (stretch)
+
+Librarians get an **Admin** link in the navbar with two pages, both built on the admin API routes:
+
+| Page | Features |
+|---|---|
+| `/admin/requests` | Filter by status (Pending, On loan, Overdue, Returned, Rejected, All); **Approve**, **Reject** (with an optional reason shown to the patron) and **Mark returned**; shows the patron, due date and any fine; paginated |
+| `/admin/bookings` | Filter by space, date, status and "upcoming only"; shows who booked each space; **Cancel booking**; paginated |
+
+After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies are available" when approving the last copy, or a conflict when two librarians act on the same request).
+
+**Access control:** `AdminRoute` wraps `ProtectedRoute` and shows "Librarians only" to logged-in users who are not librarians. This is a usability feature only: the API verifies the role from the signed JWT on every admin request (`403` otherwise), so editing the role in browser storage reveals the page but not any data. The role comes from the user object saved at login, so a newly promoted librarian must log in again.
 
 
 
