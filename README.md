@@ -1,21 +1,71 @@
 # Library Management System
 
-A library book catalog built with NestJS, Prisma and PostgreSQL (hosted on Supabase). This stage covers the data layer: the schema, migrations and seed data.
+A full-stack library system: patrons browse the catalog, keep a reading list, request books, book study spaces and pay late fines with M-Pesa; librarians approve requests, record returns and manage bookings.
 
-## Setup
+**Stack:** NestJS and Prisma (PostgreSQL on Supabase) for the API, React, Vite and Tailwind CSS for the client, JWT authentication, and M-Pesa (Daraja sandbox) for fine payments.
+
+## Contents
+
+- [Project structure](#project-structure)
+- [Getting started](#getting-started)
+- [Schema Decisions](#schema-decisions)
+- [Prisma vs. a Document Database](#prisma-vs-a-document-database)
+- [API](#api)
+  - [Overview](#overview) · [Auth decisions](#auth-decisions) · [Borrow requests](#borrow-requests-patron) · [Admin borrow routes](#admin-borrow-routes-librarian-only) · [Fine calculation](#fine-calculation) · [Spaces and bookings](#spaces-and-bookings) · [Admin bookings](#admin-bookings-librarian-only) · [Postman collection](#postman-collection)
+- [Fine payments with M-Pesa](#fine-payments-with-m-pesa)
+- [Frontend (client)](#frontend-client)
+  - [Routes](#routes) · [Folder structure](#folder-structure) · [Components](#components) · [Catalog](#catalog) · [Reading list, authentication and booking](#reading-list-authentication-and-booking) · [Admin pages](#admin-pages-stretch) · [Paying fines in the UI](#paying-fines-in-the-ui-stretch)
+- [Testing](#testing)
+- [Known limitations](#known-limitations)
+
+## Project structure
+
+```
+library-management-system/
+├── README.md
+├── docs/
+│   └── postman_collection.json     requests for every endpoint
+├── api/                            NestJS API
+│   ├── .env.example                variable names with placeholders (copy to .env)
+│   ├── prisma/
+│   │   ├── schema.prisma           models, enums and relations
+│   │   ├── migrations/             recorded database changes
+│   │   └── seed.ts                 genres, books and spaces
+│   ├── prisma7.config.ts           Prisma CLI configuration (reads DATABASE_URL)
+│   └── src/
+│       ├── main.ts                 validation pipe and CORS
+│       ├── auth/                   register, login, JWT strategy, guards, roles
+│       ├── users/                  profile
+│       ├── genres/                 genre CRUD
+│       ├── books/                  book CRUD, search, filtering, pagination
+│       ├── borrow-requests/        requests, admin routes, fine calculator
+│       ├── bookings/               spaces, bookings, booking rules
+│       ├── fine-payments/          M-Pesa payments and admin list
+│       ├── prisma/                 PrismaService and PrismaModule
+│       └── generated/prisma/       generated Prisma client (not committed)
+└── client/                         React + Vite app
+    ├── .env                        VITE_API_URL
+    └── src/                        see "Folder structure" under Frontend
+```
+
+## Getting started
+
+**Prerequisites:** Node.js and npm, a PostgreSQL database (this project uses Supabase), and optionally Postman for the API and a tunnel such as ngrok for testing payments.
+
+### Run the API
 
 1. Install dependencies:
    ```bash
    cd api
    npm install
    ```
-2. Copy `api/.env.example` to `api/.env` and put your own PostgreSQL connection string in `DATABASE_URL`. Never commit `.env`.
-3. Generate the Prisma client and apply the migrations:
+2. Copy `api/.env.example` to `api/.env` and fill in the values from the [environment variables](#environment-variables) table below. Never commit `.env`.
+3. Generate the Prisma client and apply the migrations. The generated client is not committed, so this step is required before the API can build or start:
    ```bash
    npx prisma generate
    npx prisma migrate dev
    ```
-4. Seed the database with 4 genres and 16 books:
+4. Seed the database with 4 genres, 16 books and 5 spaces (safe to run more than once):
    ```bash
    npx tsx prisma/seed.ts
    ```
@@ -23,6 +73,33 @@ A library book catalog built with NestJS, Prisma and PostgreSQL (hosted on Supab
    ```bash
    npm run start:dev
    ```
+
+**Creating a librarian account.** Registration always creates a `PATRON`. Register normally, then change that user's `role` to `LIBRARIAN` in the `User` table (for example in the Supabase table editor) and log in again, because the role is stored in the token.
+
+### Run the client
+
+1. Make sure the API is running.
+2. Install and start the client:
+   ```bash
+   cd client
+   npm install
+   npm run dev
+   ```
+3. The API address is set in `client/.env`:
+   ```env
+   VITE_API_URL=http://localhost:3000
+   ```
+   Variables prefixed with `VITE_` are bundled into the browser code, so never put secrets in this file. Restart the dev server after editing `.env`.
+
+### Environment variables
+
+| Variable | Where | Required | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | `api/.env` | Yes | PostgreSQL connection string (Supabase session pooler) |
+| `JWT_SECRET` | `api/.env` | Yes | Signs login tokens. The API refuses to start without it. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `PORT` | `api/.env` | No | API port (default `3000`) |
+| `MPESA_ENV`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_BASE_URL`, `MPESA_CALLBACK_SECRET` | `api/.env` | Only for fine payments | See [Fine payments with M-Pesa](#fine-payments-with-m-pesa) |
+| `VITE_API_URL` | `client/.env` | Yes | API address. Public values only, because it is bundled into the browser code |
 
 ## Schema Decisions
 
@@ -54,17 +131,18 @@ The trade-off is that reading a book's genre needs a join. Prisma handles this w
 
 ### Seed data
 
-The seed script inserts 4 genres (Science Fiction, Fantasy, Mystery, African Literature) and 4 books in each, 16 in total. It creates each genre first and then creates its books using that genre's `id`. It clears existing books before inserting, so running it again doesn't create duplicates.
+`api/prisma/seed.ts` is safe to run repeatedly. It creates 4 genres (Science Fiction, Fantasy, Mystery, African Literature) with 4 books each (16 in total), but only when the catalog is empty, and it upserts 5 library spaces by name. It never deletes books, so loan history is preserved. Each genre is created first so that its books can use the genre's `id`.
 
 ### Borrowing and booking models
 
 | Model | Purpose |
 |---|---|
-| `BorrowRequest` | One request per book per patron. Tracks status, due date, return date, fine and fine payment |
+| `BorrowRequest` | One request per book per patron. Tracks status, due date, return date, fine and fine payment. `note` is the patron's message and `decisionNote` is the librarian's reason |
 | `Space` | A bookable room (name, capacity, active flag) |
 | `Booking` | A reservation of one space for a time range by one user |
+| `FinePayment` | One row per M-Pesa payment attempt for a fine (status, amount, phone, Safaricom IDs, receipt code). `BorrowRequest.finePaidAt` is set only after a successful payment, so cancelled or failed attempts never mark a fine as paid |
 
-**Status enums.** `BorrowStatus` (`PENDING`, `APPROVED`, `REJECTED`, `RETURNED`) and `BookingStatus` (`CONFIRMED`, `CANCELLED`) restrict each record to valid states.
+**Status enums.** `BorrowStatus` (`PENDING`, `APPROVED`, `REJECTED`, `RETURNED`), `BookingStatus` (`CONFIRMED`, `CANCELLED`) and `FinePaymentStatus` (`PENDING`, `SUCCESS`, `FAILED`) restrict each record to valid states.
 
 **Overdue is derived, not stored.** A request is overdue when it is `APPROVED` and its `dueDate` has passed. Storing that as a status would be wrong as soon as time passed unless a background job kept it updated, so it is computed when needed.
 
@@ -76,10 +154,12 @@ The seed script inserts 4 genres (Science Fiction, Fantasy, Mystery, African Lit
 
 **Indexes** on `(bookId, status)` and `(spaceId, startsAt, endsAt)` support the stock check and the booking overlap check.
 
-The seed script is re-runnable: it inserts books only when the catalog is empty and upserts spaces by name, so it never deletes loan history.
+### Review (stretch)
 
-
-## Prisma vs. a Document Database
+`Review` links a user to a book through two foreign keys (`bookId` and `userId`).
+`@@unique([bookId, userId])` limits each user to one review per book, and
+deleting a book or user also deletes their reviews. The 1 to 5 rating range is
+not enforced by the schema, so it needs to be validated in the API.
 
 ## Prisma vs. a Document Database
 
@@ -92,31 +172,35 @@ seed script. It was more work up front than nesting, but the database now reject
 a book whose `genreId` doesn't match a real genre, and a genre can be renamed in one
 place instead of in every book.
 
-### Review (stretch)
+## API
 
-`Review` links a user to a book through two foreign keys (`bookId` and `userId`).
-`@@unique([bookId, userId])` limits each user to one review per book, and
-deleting a book or user also deletes their reviews. The 1 to 5 rating range is
-not enforced by the schema, so it needs to be validated in the API.
+### Overview
 
-## API Overview
+Public routes need no token. Routes marked **Librarian** need an `Authorization: Bearer <token>` header from a LIBRARIAN account, and **Logged in** means any valid token. Request bodies are validated with class-validator DTOs, and unknown fields are stripped (`ValidationPipe({ whitelist: true })`), so clients cannot set server-controlled fields.
 
-Public routes need no token. Routes marked **Librarian** need a `Authorization: Bearer <token>` header from a LIBRARIAN account.
-
-| Method | Route | Access |
-|---|---|---|
-| POST | `/auth/register` | Public (creates a PATRON) |
-| POST | `/auth/login` | Public (rate limited: 5/min) |
-| GET | `/users/profile` | Logged in |
-| GET | `/genres`, `/genres/:id` | Public |
-| POST, PATCH, DELETE | `/genres`, `/genres/:id` | Librarian |
-| GET | `/books` (`genreId`, `search`, `page`, `limit`) | Public |
-| GET | `/books/:id` | Public |
-| POST, PATCH, DELETE | `/books`, `/books/:id` | Librarian |
-| `POST` | `/fine-payments` | Patron | Start an M-Pesa STK Push for a returned request's fine (`{ borrowRequestId, phone }`) |
-| `GET` | `/fine-payments/:id` | Patron (owner) | Payment status: `PENDING`, `SUCCESS` or `FAILED` |
-| `POST` | `/fine-payments/callback/:secret` | Safaricom | Receives the payment result; the secret in the URL must match `MPESA_CALLBACK_SECRET` |
-| `GET` | `/admin/fine-payments` | Librarian | List fine payments with `status`, `page` and `limit`; returns `{ data, meta }` where `meta.collected` is the total of all successful payments |
+| Method | Route | Access | Purpose |
+|---|---|---|---|
+| POST | `/auth/register` | Public | Create a `PATRON` account |
+| POST | `/auth/login` | Public (5 per minute) | Log in, receive a JWT |
+| GET | `/users/profile` | Logged in | The caller's profile |
+| GET | `/genres`, `/genres/:id` | Public | Browse genres |
+| POST, PATCH, DELETE | `/genres`, `/genres/:id` | Librarian | Manage genres |
+| GET | `/books` (`genreId`, `search`, `page`, `limit`) | Public | Browse and search books |
+| GET | `/books/:id` | Public | One book |
+| POST, PATCH, DELETE | `/books`, `/books/:id` | Librarian | Manage books |
+| POST | `/borrow-requests` | Logged in | Request to borrow a book |
+| GET | `/borrow-requests/mine` | Logged in | The caller's requests |
+| GET | `/admin/borrow-requests` | Librarian | List requests (`status`, `overdue`, `page`, `limit`) |
+| PATCH | `/admin/borrow-requests/:id` | Librarian | Approve, reject or mark returned |
+| GET | `/spaces` | Public | List bookable spaces |
+| POST | `/bookings` | Logged in | Book a space |
+| GET | `/bookings/mine` | Logged in | The caller's bookings |
+| PATCH | `/bookings/:id/cancel` | Owner or librarian | Cancel a booking |
+| GET | `/admin/bookings` | Librarian | List bookings (`spaceId`, `status`, `date`, `upcoming`) |
+| POST | `/fine-payments` | Logged in | Start an M-Pesa payment for a fine |
+| GET | `/fine-payments/:id` | Payment owner | Payment status |
+| POST | `/fine-payments/callback/:secret` | Safaricom | Payment result (secret in the URL) |
+| GET | `/admin/fine-payments` | Librarian | List payments; `meta.collected` is the total of successful ones |
 
 ### Auth decisions
 
@@ -124,365 +208,6 @@ Public routes need no token. Routes marked **Librarian** need a `Authorization: 
 - Login returns a JWT that expires after one hour. The token carries the user's role.
 - Registration always creates a `PATRON`. A librarian account is created by changing the `role` value in the database, so nobody can promote themselves through the public API.
 - Role changes only apply after the user logs in again, because the role is stored in the token.
-
-### Trying it out
-
-Import `docs/postman_collection.json` into Postman. Run **Login** first; its test script saves the token for the other requests.
-
-## Frontend (client)
-
-React + Vite single-page app for browsing the library catalog.
-
-### Tech stack
-- React (Vite) for the UI
-- React Router for page navigation
-- Axios for API requests
-- Tailwind CSS v4 for styling
-
-### Features
-- Responsive book grid (1, 2 or 3 columns)
-- Live search by title or author (debounced)
-- Genre filter and sort control
-- Book detail page with its own URL
-- Loading skeletons, error messages with retry, and empty states
-
-### Setup
-1. Make sure the API is running (`cd api && npm run start:dev`).
-2. Install and start the client:
-   ```bash
-   cd client
-   npm install
-   npm run dev
-   ```
-3. The API address is set in `client/.env`:
-   ```env
-   VITE_API_URL=http://localhost:3000
-   ```
-   Variables prefixed with `VITE_` are bundled into the browser code, so never put secrets in this file.
-
-The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts`), because the client and API run on different ports.
-
-
-### Routes
-
-| Path | Page | Access |
-|---|---|---|
-| `/` | `HomePage` (catalog) | Public |
-| `/books/:id` | `BookDetail` | Public |
-| `/reading-list` | `ReadingListPage` | Public |
-| `/login` | `LoginPage` | Public (logged-in users are redirected) |
-| `/register` | `RegisterPage` | Public (logged-in users are redirected) |
-| `/book-space` | `SpaceBookingPage` | Requires login |
-| `*` | Not found | Public |
-| `/my-requests` | `MyRequestsPage` | Requires login |
-| `/my-bookings` | `MyBookingsPage` | Requires login |
-| `/admin/requests` | `AdminBorrowRequestsPage` | Librarians only |
-| `/admin/bookings` | `AdminBookingsPage` | Librarians only |
-| `/admin/payments` | `AdminPaymentsPage` | Librarians only |
-
-`<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
-
-### Folder structure
-```
-client/src/
-  main.jsx                entry point, wraps App in BrowserRouter
-  App.jsx                 providers, navbar and route definitions
-  api/client.js           shared axios instance (base URL, auth header)
-  context/
-    AuthContext.jsx       session state: token, user, login, logout
-    ReadingListContext.jsx  reading list reducer, persistence, guest merge
-  pages/                  one component per route
-  components/             BookGrid, BookCard, SearchBar, Navbar, ProtectedRoute, FormField, ...
-  utils/
-    authStorage.js        safe session storage and JWT expiry helpers
-    apiErrors.js          API error to message mapping
-    sorting.js            catalog sort options
-```
-
-### API client
-
-All requests go through a shared axios instance in `client/src/api/client.js`. Its base URL comes from `VITE_API_URL`, so switching between local and deployed APIs only needs a change to `client/.env`. Restart the dev server after editing `.env`.
-
-### Components
-
-| Component | Purpose |
-|---|---|
-| `BookCard` | Displays one book (genre, title, author, year, copies) and links to its detail page. Receives the book as a `book` prop and does no data fetching itself. The card handles optional data: if a book has no published year or genre, the card still renders cleanly.|
-| `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
-| `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
-| `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
-| `BookDetail` (page) | Reads `id` from the URL with `useParams()`, fetches `GET /books/:id` and shows the full record: genre, title, author, published year, ISBN, copies and date added. |
-| `SortControl` | Dropdown for ordering the catalog by title or author, ascending or descending. A controlled component whose options come from `client/src/utils/sorting.js`. |
-| `BookCardSkeleton` | Grey placeholder with the same layout and dimensions as `BookCard`, shown while books load. |
-
-### Book detail page
-
-`BookDetail` fetches its own data from the id in the URL, so detail pages work from bookmarks, shared links and page refreshes. It handles four states:
-
-| State | When | What the user sees |
-|---|---|---|
-| Loading | Request in flight | A loading message |
-| Not found | API responds `404` (or `400` for a non-numeric id) | "Book not found" |
-| Error | Server unreachable or `5xx` | A message and a **Try again** button |
-| Ready | Book received | Full book details |
-
-The page tracks these with a single `status` value, so it can only be in one state at a time. Optional fields (ISBN, published year) show a dash when missing. The effect depends on `id`, so the page re-fetches if the URL changes.
-
-### Data fetching and UI states
-
-`BookGrid` loads books with `useEffect`, re-fetching whenever `genreId` or `search` changes. Each request is cancelled with an `AbortController` when a newer one starts, so a slow earlier response can never overwrite newer results.
-
-| State | What the user sees |
-|---|---|
-| Loading | A loading message while the request is in flight |
-| Error | A message that depends on the failure (server error or unreachable server) and a **Try again** button |
-| Empty | "No books match your search." when filters are active, or "The catalog is empty." |
-| Success | A responsive grid (1, 2 or 3 columns) of book cards, keyed by book id |
-
-The API paginates results (default 10 per page), so the client requests the maximum page size of 100.
-
-### Debounced search
-
-`SearchBar` keeps the typed text in its own state so the input stays responsive, and reports it to the parent only after the user stops typing. It does this with `setTimeout` inside a `useEffect`; the effect's cleanup function calls `clearTimeout`, so each new keystroke cancels the previous pending timer. This avoids a request on every keystroke and prevents flickering results. The search matches book titles or authors (case-insensitive) on the backend.
-
-### State management
-
-`HomePage` owns the shared filter state (`search` and `genreId`) and composes the three pieces of the catalog:
-
-- `SearchBar` reports the debounced search text up through `onSearch`
-- `GenreFilter` reports the selected genre up through `onChange`
-- `BookGrid` receives both values as props and re-fetches `GET /books` when either changes
-
-Keeping this state in their common parent ("lifting state up") means the grid and the controls can never disagree. Both filters are sent to the API as query parameters (`genreId`, `search`) and combined server-side.
-
-Known limitation: filters live in component state, so they reset when navigating to a book and back.
-
-### Sorting (stretch)
-
-Sorting happens **in the browser**: `BookGrid` already loads the full result set (up to the API's page-size maximum of 100), so changing the sort re-orders the loaded books without a new request. `sortBooks()` in `client/src/utils/sorting.js` sorts a copy of the array (never the React state itself), compares text with `localeCompare` so capitalization and accents are handled, and breaks ties by title.
-
-Known limitations:
-- If the catalog grew beyond one page of results, sorting would need to move to the server (a `sortBy` query parameter), otherwise it would only order the current page.
-- Authors are stored as a single "First Last" string, so author sorting orders by first name.
-
-### Skeleton loading (stretch)
-
-While data loads, `BookGrid` and `BookDetail` show **skeleton placeholders** instead of a plain "Loading…" message. The skeletons copy the layout and size of the real content, so nothing jumps when the data arrives, and they make the wait feel shorter.
-
-Accessibility:
-- Placeholder shapes are hidden from assistive technology (`aria-hidden`), and a visually hidden "Loading…" message inside a `role="status"` region is announced instead.
-- The pulse animation uses Tailwind's `motion-safe:` variant, so it is disabled for users who have enabled "reduce motion" in their system settings.
-
-## Reading list, authentication and booking (state layer)
-
-### Reading list context
-
-`client/src/context/ReadingListContext.jsx` provides the reading list to the whole app through React Context, and `App.jsx` wraps the layout and routes in `<ReadingListProvider>`.
-
-State changes go through a reducer that handles three actions:
-
-| Action | Effect |
-|---|---|
-| `ADD_BOOK` | Adds a book (ignored if that id is already in the list) |
-| `REMOVE_BOOK` | Removes the book with the given id |
-| `CLEAR_LIST` | Empties the list |
-
-Components use the `useReadingList()` hook, which exposes `books`, `count`, `isInList(id)`, `addBook`, `removeBook` and `clearList`.
-
-**Persistence:** the list is saved to `localStorage` whenever it changes and restored when the app starts. Guests use the key `readingList`; logged-in users use `readingList:user:<id>` (see "Guest list merge" below). Loading is defensive: invalid or corrupted data produces an empty list instead of an error, and storage failures (full or blocked storage) do not break the app.
-
-**Design decision:** only a small snapshot of each book is stored (`id`, `title`, `author`, genre name). This lets the reading list render without extra API calls, at the cost of showing the details as they were when the book was added.
-
-### Borrow requests from the reading list
-
-On `/reading-list`, a logged-in patron can send a borrow request for every saved book (`POST /borrow-requests`, one request per book). Guests see **Log in to request** and are brought back to the list after logging in, where their guest list is merged into their account.
-
-Requests are sent with `Promise.allSettled`, so each book gets its own result: books that were requested leave the list, while books that failed (for example a duplicate request) stay, with the server's reason shown next to the title. The user id is never sent; the API reads it from the JWT. A `401` response (expired or rejected token) logs the user out.
-
-`/my-requests` (login required) shows the patron's requests with their status (`Pending`, `Approved`, `Rejected`, `Returned`), due and return dates, an **Overdue** badge, any fine, and the librarian's note.
-
-### My requests and my bookings
-
-Logged-in patrons see two extra navbar links:
-
-| Link | Page | Shows |
-|---|---|---|
-| **My requests** | `MyRequestsPage` | Borrow requests with status, due and return dates, an **Overdue** badge, any fine and the librarian's note |
-| **My bookings** | `MyBookingsPage` | Upcoming bookings (with a **Cancel booking** button) and past or cancelled ones |
-
-Both pages load the caller's own data (`GET /borrow-requests/mine` and `GET /bookings/mine`), so a patron can never see another person's records. Whether a booking is "upcoming" or "completed" is calculated from its end time rather than stored. Cancelling uses `PATCH /bookings/:id/cancel` and updates the page from the server's response, freeing the slot for others. Booking times are displayed in library time (`Africa/Nairobi`).
-
-### Navbar
-
-`client/src/components/Navbar.jsx` is rendered on every page inside `App.jsx`. It reads `count` from `useReadingList()` and shows it as a badge on the **Reading list** link, so the number stays in sync with the list without any props being passed down. The current page's link is highlighted with `NavLink`, and the badge is also announced to screen readers ("3 books saved").
-
-Because the navbar needs the reading list, it must be rendered inside `<ReadingListProvider>`.
-
-### Reading list interface
-
-| Where | What it does |
-|---|---|
-| `BookCard` | A toggle button adds or removes the book. The whole card still links to the detail page |
-| `BookDetail` | The same toggle on the book's page |
-| `/reading-list` (`ReadingListPage`) | Lists saved books with links, a **Remove** button per book and a **Clear all** button (with a confirmation prompt) |
-| `Navbar` | Shows the live count, updated by any of the above |
-
-All of them use `useReadingList()`, so they stay in sync without passing props.
-
-**Accessible card design:** `BookCard` uses a "stretched link" (the title link covers the whole card with a pseudo-element) so that the card is fully clickable without nesting a button inside a link, which would be invalid HTML. Toggle buttons use `aria-pressed` and descriptive labels.
-
-The reading list is stored per browser (`localStorage`), so it is not shared across devices.
-
-### Authentication state
-
-`client/src/context/AuthContext.jsx` keeps the logged-in session in React state and mirrors it to `localStorage` (keys `token` and `user`), so it survives a page refresh. Components use the `useAuth()` hook, which exposes `token`, `user`, `isAuthenticated`, `login(token, user)` and `logout()`.
-
-| Piece | Responsibility |
-|---|---|
-| `utils/authStorage.js` | Safe reads and writes of the session, and JWT expiry helpers |
-| `AuthContext` | Shares the session with the app; `login()` stores the JWT, `logout()` clears it |
-| `api/client.js` | A request interceptor adds `Authorization: Bearer <token>` to every request while logged in |
-| `Navbar` | Shows **Log in / Register**, or the user's name and **Log out**, and updates instantly |
-
-**Session expiry:** the API issues tokens that last one hour. The client reads the token's `exp` claim, discards expired tokens when the app loads, and logs the user out automatically when the token expires. This is only a convenience: the server always verifies the token itself.
-
-**Provider order:** `AuthProvider` wraps `ReadingListProvider` in `App.jsx`, so the reading list can use the logged-in user.
-
-**Security note:** the JWT is stored in `localStorage`, which JavaScript on the page can read, so a cross-site scripting (XSS) flaw could expose it. `httpOnly` cookies are the usual production alternative.
-
-### Login page
-
-`client/src/pages/LoginPage.jsx` is a controlled form (email and password held in React state) that posts to `POST /auth/login`. On success it passes the returned JWT and user to `AuthContext.login()`, which stores them in `localStorage` and updates the whole app; the page then redirects to wherever the user was heading (or `/`).
-
-| Failure | Message shown |
-|---|---|
-| Wrong credentials (`401`) | "Invalid email or password." (same message for unknown emails and wrong passwords, so the form does not reveal which accounts exist) |
-| Too many attempts (`429`, from the API's rate limit of 5 logins per minute) | "Too many attempts. Please wait a minute and try again." |
-| Server unreachable | "Could not reach the server..." |
-
-Other details:
-- The submit button is disabled while the request is in flight, to prevent double submissions.
-- A logged-in user who visits `/login` is redirected away.
-- API error handling is shared with the registration form through `client/src/utils/apiErrors.js`.
-- The password is only held in component state and sent to the API; it is never stored in the browser.
-
-
-### Register page
-
-`client/src/pages/RegisterPage.jsx` is a controlled form (name, email, password, confirm password) that posts to `POST /auth/register`. Because the API returns the same `{ accessToken, user }` response as login, a new user is logged in immediately through `AuthContext.login()` and redirected.
-
-**Client-side validation** runs on submit and shows a message under each invalid field, then moves focus to the first one. It mirrors the API's rules (name required, valid email, password of 8 to 72 characters) and adds a confirm-password match check that never leaves the browser. The form uses `noValidate` so messages are consistent across browsers. This is a convenience only: the server validates everything again.
-
-| Case | Behaviour |
-|---|---|
-| Duplicate email (`409`) | Shown under the email field |
-| Other API or network errors | Shown in a general error box |
-| Submitting | Button is disabled to prevent duplicate accounts |
-
-Accounts created through the form always have the `PATRON` role; librarian accounts are promoted directly in the database, so users can never choose their own role. Fields are linked to their error messages with `aria-describedby` for screen reader users.
-
-### Protected routes
-
-`client/src/components/ProtectedRoute.jsx` wraps pages that need a logged-in user. If there is no token in `AuthContext` it redirects to `/login` (using `replace`, so Back does not loop), passing the requested location in router state; otherwise it renders its children. After logging in or registering, the user is sent to the page they originally asked for.
-
-| Route | Access |
-|---|---|
-| `/`, `/books/:id`, `/reading-list` | Public |
-| `/login`, `/register` | Public (logged-in users are redirected away) |
-| `/book-space` | Requires login (`ProtectedRoute`) |
-
-Because the guard reads the session from context, it reacts immediately to logging out or to the token expiring.
-
-**Security note:** `ProtectedRoute` only controls which screens are shown. It cannot prevent someone from editing their own browser storage, so the API must (and does) verify the JWT on every protected endpoint with its own guards. The client-side check improves the experience; the server-side check provides the security.
-
-### Space booking form
-
-`client/src/pages/SpaceBookingPage.jsx` (login required) is a controlled form with a **space dropdown** and **date**, **start time** and **end time** inputs. The spaces are loaded from `GET /spaces`, and submitting sends `POST /bookings`.
-
-Client-side validation (shown under each field) mirrors the API's rules for fast feedback: required fields, today up to 30 days ahead, opening hours 08:00 to 20:00, a start time that has not passed, and a duration of 30 minutes to 4 hours. The server enforces the same rules itself, and is the final authority on conflicts: a `409` (the space is already booked) is shown under the start time field with the server's message.
-
-**Time zones:** the times entered are library times, so they are sent with the library's fixed `+03:00` offset (Kenya has no daylight saving), and confirmations are displayed in `Africa/Nairobi` regardless of the browser's time zone. An expired or rejected token (`401`) logs the user out.
-
-### Shared form field
-
-`client/src/components/FormField.jsx` renders a label, an input (or a select, via `as="select"`) and its error or hint text, with `aria-invalid` and `aria-describedby` wired up for accessibility. It is used by both the registration and booking forms.
-
-### Guest list merge (stretch)
-
-Guests can build a reading list before they have an account. When they **log in or register**, that list is merged into their account's list: the account's existing books come first, guest books are appended, and each book appears only once. The merged list is then saved under the user's own key and the guest list is removed (only after the save succeeds, so a failed save never loses data).
-
-| Situation | Behaviour |
-|---|---|
-| Guest logs in or registers | Guest list merged into the account list |
-| Same book in both lists | Kept once |
-| User logs out | Provider switches back to the (empty) guest list; the account list stays stored for next login |
-| Page reload while logged in | Starts from the user's own list |
-| Two different accounts in one browser | Each has a separate list |
-
-`ReadingListProvider` reads the current user from `AuthContext` (so `AuthProvider` must wrap it) and switches lists with a `SET_LIST` action when the user changes. The switch happens during render rather than in an effect, so the list and storage key always change together and one user's list can never be written into another's storage.
-
-**Limitation:** lists are stored per user id in this browser's `localStorage`, not on the server, because the API has no reading-list endpoint. A list does not follow the user to another device. Persisting it server-side would need a backend endpoint (for example `GET` and `PUT /users/me/reading-list`).
-
-### Known limitations
-- Reading lists are stored per user in this browser's `localStorage`, not on the server, so they do not follow a user to another device.
-- The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
-- Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
-
-### Admin pages (stretch)
-
-Librarians get an **Admin** link in the navbar with three pages, both built on the admin API routes:
-
-| Page | Features |
-|---|---|
-| `/admin/requests` | Filter by status (Pending, On loan, Overdue, Returned, Rejected, All); **Approve**, **Reject** (with an optional reason shown to the patron) and **Mark returned**; shows the patron, due date and any fine; paginated |
-| `/admin/bookings` | Filter by space, date, status and "upcoming only"; shows who booked each space; **Cancel booking**; paginated |
-| `/admin/payments` | Filter by status (All, Paid, Failed, Pending); shows the patron, book, amount, M-Pesa receipt code and time; masked phone number; total collected; paginated |
-
-After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies are available" when approving the last copy, or a conflict when two librarians act on the same request).
-
-**Access control:** `AdminRoute` wraps `ProtectedRoute` and shows "Librarians only" to logged-in users who are not librarians. This is a usability feature only: the API verifies the role from the signed JWT on every admin request (`403` otherwise), so editing the role in browser storage reveals the page but not any data. The role comes from the user object saved at login, so a newly promoted librarian must log in again.
-
-### Paying fines with M-Pesa (stretch)
-
-On **My requests**, a returned book with an unpaid fine shows a **Pay fine** button. The patron enters a Safaricom number and approves the M-Pesa prompt on their phone. The page then shows **Paid** automatically.
-
-| Step | What happens |
-|---|---|
-| Start | The form sends only the request ID and phone number to `POST /fine-payments`; the server reads the fine amount from the database, never from the browser |
-| Wait | The page polls `GET /fine-payments/:id` every 4 seconds for up to 2 minutes; the server also asks Safaricom directly if the callback is slow |
-| Finish | On `SUCCESS` the list reloads and the fine shows **Paid**; on `FAILED` the form returns with the reason so the patron can try again |
-
-The fine is marked paid only after Safaricom confirms the payment, so a cancelled prompt or wrong PIN leaves it unpaid. The phone number is checked in the browser for a quick message and again on the server.
-
-
-
-## Fine calculation
-
-`api/src/borrow-requests/fine-calculator.ts` exports a pure, typed function:
-
-```ts
-calculateFine(dueDate: Date, returnDate: Date, ratePerDay: number): number
-```
-
-| Rule | Behaviour |
-|---|---|
-| On time (returned at or before the due time) | `0` |
-| Late | Every started day counts: `ceil(time late / 24 hours) × ratePerDay` |
-| Units | Whole shillings (KES), matching the integer `fineAmount` column |
-| Invalid input (invalid date, negative or fractional rate) | Throws `RangeError` instead of returning a wrong amount |
-
-The function has no database access and no dependency on the current time, so it behaves identically everywhere and is easy to test. Calculations use millisecond timestamps, so server time zones do not affect the result.
-
-### Running the tests
-
-```bash
-cd api
-npm test
-```
-
-`fine-calculator.spec.ts` covers on-time returns, the boundary cases (exactly on time, 1 millisecond late, exactly one day late, one day and an hour late), larger delays, rate scaling, and invalid input.
-
-## Borrowing and bookings API
 
 ### Borrow requests (patron)
 
@@ -526,6 +251,23 @@ Both require a valid JWT and the `LIBRARIAN` role (`401` without a token, `403` 
 **Notes.** `note` is the patron's message; `decisionNote` is the librarian's reason (for example why a request was rejected).
 
 **Books with history.** A book that has borrow requests cannot be deleted (`409`), because loan history is protected.
+
+### Fine calculation
+
+`api/src/borrow-requests/fine-calculator.ts` exports a pure, typed function:
+
+```ts
+calculateFine(dueDate: Date, returnDate: Date, ratePerDay: number): number
+```
+
+| Rule | Behaviour |
+|---|---|
+| On time (returned at or before the due time) | `0` |
+| Late | Every started day counts: `ceil(time late / 24 hours) × ratePerDay` |
+| Units | Whole shillings (KES), matching the integer `fineAmount` column |
+| Invalid input (invalid date, negative or fractional rate) | Throws `RangeError` instead of returning a wrong amount |
+
+The function has no database access and no dependency on the current time, so it behaves identically everywhere and is easy to test. Calculations use millisecond timestamps, so server time zones do not affect the result. The tests are described in [Testing](#testing).
 
 ### Spaces and bookings
 
@@ -587,11 +329,14 @@ Librarians manage bookings by finding them here and cancelling with `PATCH /book
 | Admin - Borrow Requests | List with filters, approve, reject, mark returned, and a patron-forbidden case |
 | Spaces & Bookings | List spaces, create bookings (plus conflict, missing time zone, no-token cases), my bookings, cancel |
 | Admin - Bookings | List with filters (`spaceId`, `status`, `date`, `upcoming`), cancel any booking |
+| Fine Payments | Start a payment (plus invalid phone, not-your-request and no-token cases), check status, and a wrong-secret callback case |
+| Admin - Fine Payments | List payments (all, paid, failed) and a patron-forbidden case |
 
 **Using it:**
 1. Import the collection into Postman.
 2. In the collection's **Variables** tab, set the *current values* of `patronEmail`, `patronPassword`, `librarianEmail` and `librarianPassword` to real accounts (a librarian is a normal account promoted in the database).
 3. Run **Login as Patron** and **Login as Librarian**. Their test scripts store the tokens in `patronToken` and `librarianToken`.
+4. To try the payment requests, set the current values of `mpesaPhone` (a Safaricom number) and `borrowRequestId` (a returned request with an unpaid fine).
 
 Create requests save the new record's id (`borrowRequestId`, `bookingId`) so approving, returning and cancelling work without copying ids. A collection-level pre-request script generates a booking slot one week ahead (10:00 to 11:30, UTC+3), so booking requests keep working as time passes. Optional query filters are included as unticked parameters.
 
@@ -599,9 +344,13 @@ Create requests save the new record's id (`borrowRequestId`, `bookingId`) so app
 
 Patrons can pay overdue-book fines from their phone. The API starts an M-Pesa Express (STK Push) request through Safaricom's Daraja API. The patron approves it with their M-Pesa PIN. The fine is marked as paid only after Safaricom confirms the payment.
 
-Librarians never see full phone numbers: the API masks them (`2547***678`). A payment stays `PENDING` until the callback arrives or the patron's page checks its status, so abandoned attempts can remain pending. A scheduled job that checks stale pending payments would be a sensible next improvement.
-
 > Status: tested against the Daraja **sandbox** only. See [Going live](#going-live) before using real money.
+
+### Payment provider
+
+The stretch task names Stripe or Paystack; this project uses **M-Pesa (Safaricom Daraja STK Push, sandbox)** instead, because it is the dominant payment method in Kenya. The requirement that payments are verified server-side before a fine is marked paid is met in the same way: `finePaidAt` is only set after Safaricom confirms the payment (through the callback, or by the server asking Safaricom directly with an STK Query), never from anything the browser claims.
+
+Safeguards: the amount is read from the database; the callback URL contains a secret and must match a known `CheckoutRequestID` and the expected amount; repeated callbacks are ignored; and each payment attempt is stored in its own `FinePayment` table with the M-Pesa receipt code.
 
 ### How it works
 
@@ -627,7 +376,7 @@ Patron                API                         Safaricom (Daraja)
 5. On `SUCCESS`, the API sets `BorrowRequest.finePaidAt` in the same database transaction.
 6. The client polls `GET /fine-payments/:id` until the status is no longer `PENDING`.
 
-If the callback is late or lost, the status route asks Safaricom directly once the payment is more than 20 seconds old.
+If the callback is late or lost, the status route asks Safaricom directly once the payment is more than 20 seconds old. If the status check confirms a payment first, a callback that arrives afterwards can still add the M-Pesa receipt code to it.
 
 ### Data model
 
@@ -738,12 +487,24 @@ Poll every 3 to 5 seconds. Stop when `status` is `SUCCESS` or `FAILED`, or after
 
 Called by Safaricom, not by the client. There is no JWT. A wrong `secret` returns `404`. A valid call always answers `200` with `{ "ResultCode": 0, "ResultDesc": "Accepted" }` so Safaricom does not retry. Errors while processing are logged on the server.
 
+#### `GET /admin/fine-payments`
+
+Librarian only (`401` without a token, `403` for patrons). Lists payment attempts, newest first, with the patron, the book, the amount, the M-Pesa receipt code and a masked phone number.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `status` | `PENDING`, `SUCCESS` or `FAILED` (anything else returns `400`) |
+| `page`, `limit` | Pagination (default 10 per page, maximum 100) |
+
+The response is `{ data, meta }`. `meta` has `total`, `page`, `limit` and `totalPages`, plus `collected`, the total of all successful payments regardless of the active filter.
+
 ### Security notes
 
 - **The server sets the amount.** The client sends only an ID and a phone number.
 - **Ownership check.** A patron can only pay and read their own payments.
-- **Callback checks.** Safaricom does not sign callbacks, so the API checks three things: the secret in the URL, a matching pending `checkoutRequestId`, and that the paid amount equals the amount requested.
+- **Callback checks.** Safaricom does not sign callbacks, so the API checks three things: the secret in the URL, a matching pending `checkoutRequestId`, and that the paid amount (when Safaricom reports one) equals the amount requested.
 - **Safe to repeat.** Updates only apply to rows that are still `PENDING`, so a repeated callback or status check changes nothing.
+- **Phone numbers are masked for librarians.** The admin route returns numbers such as `2547***678`; full numbers never leave the server.
 - **Secrets.** Keep all `MPESA_*` values out of git and out of logs. Do not paste them into chat or issue trackers.
 
 ### Testing
@@ -756,6 +517,7 @@ Called by Safaricom, not by the client. There is no JWT. A wrong `secret` return
 6. Repeat and cancel the prompt. Expected: `FAILED`, and `finePaidAt` stays empty.
 7. `POST /fine-payments/callback/wrong-secret`. Expected: `404`.
 8. Try another patron's request, a request with no fine, and an already-paid fine. Expected: `404` or `409`.
+9. As a librarian, `GET /admin/fine-payments`. Expected: the payments with masked phone numbers and `meta.collected`.
 
 ### Troubleshooting
 
@@ -780,9 +542,351 @@ The sandbox only simulates payments. For real money:
 
 ```
 api/src/fine-payments/
-├── dto/start-fine-payment.dto.ts   request validation
-├── mpesa.service.ts                Daraja calls only (token, STK Push, STK query)
-├── fine-payments.service.ts        payment rules and database updates
-├── fine-payments.controller.ts     routes and callback secret check
+├── dto/start-fine-payment.dto.ts          request validation
+├── mpesa.service.ts                       Daraja calls only (token, STK Push, STK query)
+├── fine-payments.service.ts               payment rules and database updates
+├── fine-payments.controller.ts            patron routes and the callback secret check
+├── admin-fine-payments.controller.ts      librarian payment list
 └── fine-payments.module.ts
 ```
+
+## Frontend (client)
+
+React + Vite single-page app. Patrons browse and search the catalog, keep a reading list, request books, book spaces and pay fines; librarians manage requests, bookings and payments.
+
+### Features
+- Responsive book grid with live (debounced) search, genre filter and sort control
+- Book detail pages with their own URLs
+- Reading list that persists in the browser and merges into the account on login
+- Registration, login and protected pages
+- Borrow requests, space booking, and "My requests" / "My bookings" pages
+- Librarian pages for requests, bookings and fine payments
+- Pay fines with M-Pesa
+- Loading skeletons, error messages with retry, and empty states
+
+### Tech stack
+- React (Vite) for the UI
+- React Router for page navigation
+- Axios for API requests
+- Tailwind CSS v4 for styling
+
+### Running the client
+
+Setup steps are in [Getting started](#run-the-client). The API address is read from `VITE_API_URL` in `client/.env`.
+
+The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts`), because the client and API run on different ports.
+
+### Routes
+
+| Path | Page | Access |
+|---|---|---|
+| `/` | `HomePage` (catalog) | Public |
+| `/books/:id` | `BookDetail` | Public |
+| `/reading-list` | `ReadingListPage` | Public |
+| `/login` | `LoginPage` | Public (logged-in users are redirected) |
+| `/register` | `RegisterPage` | Public (logged-in users are redirected) |
+| `/book-space` | `SpaceBookingPage` | Requires login |
+| `/my-requests` | `MyRequestsPage` | Requires login |
+| `/my-bookings` | `MyBookingsPage` | Requires login |
+| `/admin` | Redirects to `/admin/requests` | Librarians only |
+| `/admin/requests` | `AdminBorrowRequestsPage` | Librarians only |
+| `/admin/bookings` | `AdminBookingsPage` | Librarians only |
+| `/admin/payments` | `AdminPaymentsPage` | Librarians only |
+| `*` | Not found | Public |
+
+`<BrowserRouter>` wraps the app in `client/src/main.jsx`, and the routes are declared in `client/src/App.jsx`. Navigation uses `<Link>` so the page changes without a full browser reload.
+
+### Folder structure
+```
+client/src/
+  main.jsx                entry point, wraps App in BrowserRouter
+  App.jsx                 providers, navbar and route definitions
+  api/client.js           shared axios instance (base URL, auth header)
+  context/
+    AuthContext.jsx       session state: token, user, login, logout
+    ReadingListContext.jsx  reading list reducer, persistence, guest merge
+  pages/                  one component per route
+  components/             BookGrid, BookCard, SearchBar, Navbar, ProtectedRoute, FormField, ...
+  utils/
+    authStorage.js        safe session storage and JWT expiry helpers
+    apiErrors.js          API error to message mapping
+    dates.js              library-time date and time formatting
+    sorting.js            catalog sort options
+```
+
+### API client
+
+All requests go through a shared axios instance in `client/src/api/client.js`. Its base URL comes from `VITE_API_URL`, so switching between local and deployed APIs only needs a change to `client/.env`. Restart the dev server after editing `.env`. While a user is logged in, a request interceptor adds the `Authorization: Bearer <token>` header to every request.
+
+### Components
+
+| Component | Purpose |
+|---|---|
+| `BookCard` | Displays one book (genre, title, author, year, copies) and links to its detail page. Receives the book as a `book` prop and does no data fetching itself. The card handles optional data: if a book has no published year or genre, the card still renders cleanly. It also has a toggle button to add or remove the book from the reading list |
+| `BookGrid` | Fetches `GET /books` (optionally filtered by `genreId` and `search`) and renders a responsive grid of `BookCard`s. Handles loading, error (with retry) and empty states. |
+| `SearchBar` | Controlled text input that **debounces** typing: it waits until the user pauses (400 ms by default) before calling its `onSearch` prop, so one search produces one API request instead of one per keystroke. |
+| `GenreFilter` | Dropdown of genres loaded once from `GET /genres`. A controlled component: the selected value and change handler come from its parent. Degrades to a disabled "Genres unavailable" select if the request fails. |
+| `SortControl` | Dropdown for ordering the catalog by title or author, ascending or descending. A controlled component whose options come from `client/src/utils/sorting.js`. |
+| `BookCardSkeleton` | Grey placeholder with the same layout and dimensions as `BookCard`, shown while books load. |
+| `BookDetail` (page) | Reads `id` from the URL with `useParams()`, fetches `GET /books/:id` and shows the full record: genre, title, author, published year, ISBN, copies and date added. |
+| `Navbar` | Navigation on every page: catalog, reading list with a live count badge, booking, login state, and the patron and librarian links |
+| `ProtectedRoute` | Redirects to `/login` when there is no session; otherwise renders its children |
+| `AdminRoute` | Wraps `ProtectedRoute` and shows "Librarians only" to logged-in users who are not librarians |
+| `AdminTabs`, `Pagination` | Shared pieces of the admin pages: the section tabs and the previous/next controls |
+| `FormField` | Label, input (or select) and error or hint text, with accessibility attributes, shared by the forms |
+| `PayFine` | Phone form, polling and result messages for paying a fine with M-Pesa |
+
+### Catalog
+
+#### Book detail page
+
+`BookDetail` fetches its own data from the id in the URL, so detail pages work from bookmarks, shared links and page refreshes. It handles four states:
+
+| State | When | What the user sees |
+|---|---|---|
+| Loading | Request in flight | A loading message |
+| Not found | API responds `404` (or `400` for a non-numeric id) | "Book not found" |
+| Error | Server unreachable or `5xx` | A message and a **Try again** button |
+| Ready | Book received | Full book details |
+
+The page tracks these with a single `status` value, so it can only be in one state at a time. Optional fields (ISBN, published year) show a dash when missing. The effect depends on `id`, so the page re-fetches if the URL changes.
+
+#### Data fetching and UI states
+
+`BookGrid` loads books with `useEffect`, re-fetching whenever `genreId` or `search` changes. Each request is cancelled with an `AbortController` when a newer one starts, so a slow earlier response can never overwrite newer results.
+
+| State | What the user sees |
+|---|---|
+| Loading | A loading message while the request is in flight |
+| Error | A message that depends on the failure (server error or unreachable server) and a **Try again** button |
+| Empty | "No books match your search." when filters are active, or "The catalog is empty." |
+| Success | A responsive grid (1, 2 or 3 columns) of book cards, keyed by book id |
+
+The API paginates results (default 10 per page), so the client requests the maximum page size of 100.
+
+#### Debounced search
+
+`SearchBar` keeps the typed text in its own state so the input stays responsive, and reports it to the parent only after the user stops typing. It does this with `setTimeout` inside a `useEffect`; the effect's cleanup function calls `clearTimeout`, so each new keystroke cancels the previous pending timer. This avoids a request on every keystroke and prevents flickering results. The search matches book titles or authors (case-insensitive) on the backend.
+
+#### State management
+
+`HomePage` owns the shared filter state (`search`, `genreId` and the sort order) and composes the four pieces of the catalog:
+
+- `SearchBar` reports the debounced search text up through `onSearch`
+- `GenreFilter` reports the selected genre up through `onChange`
+- `SortControl` reports the chosen sort order up through `onChange`
+- `BookGrid` receives the values as props and re-fetches `GET /books` when the search or genre changes
+
+Keeping this state in their common parent ("lifting state up") means the grid and the controls can never disagree. The search and genre filters are sent to the API as query parameters (`genreId`, `search`) and combined server-side.
+
+Known limitation: filters live in component state, so they reset when navigating to a book and back.
+
+#### Sorting (stretch)
+
+Sorting happens **in the browser**: `BookGrid` already loads the full result set (up to the API's page-size maximum of 100), so changing the sort re-orders the loaded books without a new request. `sortBooks()` in `client/src/utils/sorting.js` sorts a copy of the array (never the React state itself), compares text with `localeCompare` so capitalization and accents are handled, and breaks ties by title.
+
+Known limitations:
+- If the catalog grew beyond one page of results, sorting would need to move to the server (a `sortBy` query parameter), otherwise it would only order the current page.
+- Authors are stored as a single "First Last" string, so author sorting orders by first name.
+
+#### Skeleton loading (stretch)
+
+While data loads, `BookGrid` and `BookDetail` show **skeleton placeholders** instead of a plain "Loading…" message. The skeletons copy the layout and size of the real content, so nothing jumps when the data arrives, and they make the wait feel shorter.
+
+Accessibility:
+- Placeholder shapes are hidden from assistive technology (`aria-hidden`), and a visually hidden "Loading…" message inside a `role="status"` region is announced instead.
+- The pulse animation uses Tailwind's `motion-safe:` variant, so it is disabled for users who have enabled "reduce motion" in their system settings.
+
+### Reading list, authentication and booking
+
+#### Reading list context
+
+`client/src/context/ReadingListContext.jsx` provides the reading list to the whole app through React Context, and `App.jsx` wraps the layout and routes in `<ReadingListProvider>`.
+
+State changes go through a reducer that handles three actions:
+
+| Action | Effect |
+|---|---|
+| `ADD_BOOK` | Adds a book (ignored if that id is already in the list) |
+| `REMOVE_BOOK` | Removes the book with the given id |
+| `CLEAR_LIST` | Empties the list |
+
+Components use the `useReadingList()` hook, which exposes `books`, `count`, `isInList(id)`, `addBook`, `removeBook` and `clearList`.
+
+**Persistence:** the list is saved to `localStorage` whenever it changes and restored when the app starts. Guests use the key `readingList`; logged-in users use `readingList:user:<id>` (see "Guest list merge" below). Loading is defensive: invalid or corrupted data produces an empty list instead of an error, and storage failures (full or blocked storage) do not break the app.
+
+**Design decision:** only a small snapshot of each book is stored (`id`, `title`, `author`, genre name). This lets the reading list render without extra API calls, at the cost of showing the details as they were when the book was added.
+
+#### Guest list merge (stretch)
+
+Guests can build a reading list before they have an account. When they **log in or register**, that list is merged into their account's list: the account's existing books come first, guest books are appended, and each book appears only once. The merged list is then saved under the user's own key and the guest list is removed (only after the save succeeds, so a failed save never loses data).
+
+| Situation | Behaviour |
+|---|---|
+| Guest logs in or registers | Guest list merged into the account list |
+| Same book in both lists | Kept once |
+| User logs out | Provider switches back to the (empty) guest list; the account list stays stored for next login |
+| Page reload while logged in | Starts from the user's own list |
+| Two different accounts in one browser | Each has a separate list |
+
+`ReadingListProvider` reads the current user from `AuthContext` (so `AuthProvider` must wrap it) and switches lists with a `SET_LIST` action when the user changes. The switch happens during render rather than in an effect, so the list and storage key always change together and one user's list can never be written into another's storage.
+
+**Limitation:** lists are stored per user id in this browser's `localStorage`, not on the server, because the API has no reading-list endpoint. A list does not follow the user to another device. Persisting it server-side would need a backend endpoint (for example `GET` and `PUT /users/me/reading-list`).
+
+#### Reading list interface
+
+| Where | What it does |
+|---|---|
+| `BookCard` | A toggle button adds or removes the book. The whole card still links to the detail page |
+| `BookDetail` | The same toggle on the book's page |
+| `/reading-list` (`ReadingListPage`) | Lists saved books with links, a **Remove** button per book and a **Clear all** button (with a confirmation prompt) |
+| `Navbar` | Shows the live count, updated by any of the above |
+
+All of them use `useReadingList()`, so they stay in sync without passing props.
+
+**Accessible card design:** `BookCard` uses a "stretched link" (the title link covers the whole card with a pseudo-element) so that the card is fully clickable without nesting a button inside a link, which would be invalid HTML. Toggle buttons use `aria-pressed` and descriptive labels.
+
+The reading list is stored per browser (`localStorage`), so it is not shared across devices.
+
+#### Navbar
+
+`client/src/components/Navbar.jsx` is rendered on every page inside `App.jsx`. It reads `count` from `useReadingList()` and shows it as a badge on the **Reading list** link, so the number stays in sync with the list without any props being passed down. The current page's link is highlighted with `NavLink`, and the badge is also announced to screen readers ("3 books saved").
+
+Because the navbar needs the reading list, it must be rendered inside `<ReadingListProvider>`.
+
+Logged-in users also see **My requests** and **My bookings** links, and librarians see an **Admin** link.
+
+#### Borrow requests from the reading list
+
+On `/reading-list`, a logged-in patron can send a borrow request for every saved book (`POST /borrow-requests`, one request per book). Guests see **Log in to request** and are brought back to the list after logging in, where their guest list is merged into their account.
+
+Requests are sent with `Promise.allSettled`, so each book gets its own result: books that were requested leave the list, while books that failed (for example a duplicate request) stay, with the server's reason shown next to the title. The user id is never sent; the API reads it from the JWT. A `401` response (expired or rejected token) logs the user out.
+
+#### My requests and my bookings
+
+Logged-in patrons see two extra navbar links:
+
+| Link | Page | Shows |
+|---|---|---|
+| **My requests** | `MyRequestsPage` | Borrow requests with status (`Pending`, `Approved`, `Rejected`, `Returned`), due and return dates, an **Overdue** badge, any fine, and the librarian's note |
+| **My bookings** | `MyBookingsPage` | Upcoming bookings (with a **Cancel booking** button) and past or cancelled ones |
+
+Both pages load the caller's own data (`GET /borrow-requests/mine` and `GET /bookings/mine`), so a patron can never see another person's records. Whether a booking is "upcoming" or "completed" is calculated from its end time rather than stored. Cancelling uses `PATCH /bookings/:id/cancel` and updates the page from the server's response, freeing the slot for others. Booking times are displayed in library time (`Africa/Nairobi`).
+
+#### Authentication state
+
+`client/src/context/AuthContext.jsx` keeps the logged-in session in React state and mirrors it to `localStorage` (keys `token` and `user`), so it survives a page refresh. Components use the `useAuth()` hook, which exposes `token`, `user`, `isAuthenticated`, `login(token, user)` and `logout()`.
+
+| Piece | Responsibility |
+|---|---|
+| `utils/authStorage.js` | Safe reads and writes of the session, and JWT expiry helpers |
+| `AuthContext` | Shares the session with the app; `login()` stores the JWT, `logout()` clears it |
+| `api/client.js` | A request interceptor adds `Authorization: Bearer <token>` to every request while logged in |
+| `Navbar` | Shows **Log in / Register**, or the user's name and **Log out**, and updates instantly |
+
+**Session expiry:** the API issues tokens that last one hour. The client reads the token's `exp` claim, discards expired tokens when the app loads, and logs the user out automatically when the token expires. This is only a convenience: the server always verifies the token itself.
+
+**Provider order:** `AuthProvider` wraps `ReadingListProvider` in `App.jsx`, so the reading list can use the logged-in user.
+
+**Security note:** the JWT is stored in `localStorage`, which JavaScript on the page can read, so a cross-site scripting (XSS) flaw could expose it. `httpOnly` cookies are the usual production alternative.
+
+#### Login page
+
+`client/src/pages/LoginPage.jsx` is a controlled form (email and password held in React state) that posts to `POST /auth/login`. On success it passes the returned JWT and user to `AuthContext.login()`, which stores them in `localStorage` and updates the whole app; the page then redirects to wherever the user was heading (or `/`).
+
+| Failure | Message shown |
+|---|---|
+| Wrong credentials (`401`) | "Invalid email or password." (same message for unknown emails and wrong passwords, so the form does not reveal which accounts exist) |
+| Too many attempts (`429`, from the API's rate limit of 5 logins per minute) | "Too many attempts. Please wait a minute and try again." |
+| Server unreachable | "Could not reach the server..." |
+
+Other details:
+- The submit button is disabled while the request is in flight, to prevent double submissions.
+- A logged-in user who visits `/login` is redirected away.
+- API error handling is shared with the registration form through `client/src/utils/apiErrors.js`.
+- The password is only held in component state and sent to the API; it is never stored in the browser.
+
+#### Register page
+
+`client/src/pages/RegisterPage.jsx` is a controlled form (name, email, password, confirm password) that posts to `POST /auth/register`. Because the API returns the same `{ accessToken, user }` response as login, a new user is logged in immediately through `AuthContext.login()` and redirected.
+
+**Client-side validation** runs on submit and shows a message under each invalid field, then moves focus to the first one. It mirrors the API's rules (name required, valid email, password of 8 to 72 characters) and adds a confirm-password match check that never leaves the browser. The form uses `noValidate` so messages are consistent across browsers. This is a convenience only: the server validates everything again.
+
+| Case | Behaviour |
+|---|---|
+| Duplicate email (`409`) | Shown under the email field |
+| Other API or network errors | Shown in a general error box |
+| Submitting | Button is disabled to prevent duplicate accounts |
+
+Accounts created through the form always have the `PATRON` role; librarian accounts are promoted directly in the database, so users can never choose their own role. Fields are linked to their error messages with `aria-describedby` for screen reader users.
+
+#### Protected routes
+
+`client/src/components/ProtectedRoute.jsx` wraps pages that need a logged-in user. If there is no token in `AuthContext` it redirects to `/login` (using `replace`, so Back does not loop), passing the requested location in router state; otherwise it renders its children. After logging in or registering, the user is sent to the page they originally asked for. The [Routes](#routes) table shows which pages require login.
+
+Because the guard reads the session from context, it reacts immediately to logging out or to the token expiring.
+
+**Security note:** `ProtectedRoute` only controls which screens are shown. It cannot prevent someone from editing their own browser storage, so the API must (and does) verify the JWT on every protected endpoint with its own guards. The client-side check improves the experience; the server-side check provides the security.
+
+#### Space booking form
+
+`client/src/pages/SpaceBookingPage.jsx` (login required) is a controlled form with a **space dropdown** and **date**, **start time** and **end time** inputs. The spaces are loaded from `GET /spaces`, and submitting sends `POST /bookings`.
+
+Client-side validation (shown under each field) mirrors the API's rules for fast feedback: required fields, today up to 30 days ahead, opening hours 08:00 to 20:00, a start time that has not passed, and a duration of 30 minutes to 4 hours. The server enforces the same rules itself, and is the final authority on conflicts: a `409` (the space is already booked) is shown under the start time field with the server's message.
+
+**Time zones:** the times entered are library times, so they are sent with the library's fixed `+03:00` offset (Kenya has no daylight saving), and confirmations are displayed in `Africa/Nairobi` regardless of the browser's time zone. An expired or rejected token (`401`) logs the user out.
+
+#### Shared form field
+
+`client/src/components/FormField.jsx` renders a label, an input (or a select, via `as="select"`) and its error or hint text, with `aria-invalid` and `aria-describedby` wired up for accessibility. It is used by the registration, booking and admin filter forms.
+
+### Admin pages (stretch)
+
+Librarians get an **Admin** link in the navbar with three pages, all built on the admin API routes:
+
+| Page | Features |
+|---|---|
+| `/admin/requests` | Filter by status (Pending, On loan, Overdue, Returned, Rejected, All); **Approve**, **Reject** (with an optional reason shown to the patron) and **Mark returned**; shows the patron, due date and any fine; paginated |
+| `/admin/bookings` | Filter by space, date, status and "upcoming only"; shows who booked each space; **Cancel booking**; paginated |
+| `/admin/payments` | Filter by status (All, Paid, Failed, Pending); shows the patron, book, amount, M-Pesa receipt code and time; masked phone number; total collected; paginated |
+
+After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies are available" when approving the last copy, or a conflict when two librarians act on the same request).
+
+**Access control:** `AdminRoute` wraps `ProtectedRoute` and shows "Librarians only" to logged-in users who are not librarians. This is a usability feature only: the API verifies the role from the signed JWT on every admin request (`403` otherwise), so editing the role in browser storage reveals the page but not any data. The role comes from the user object saved at login, so a newly promoted librarian must log in again.
+
+### Paying fines in the UI (stretch)
+
+On **My requests**, a returned book with an unpaid fine shows a **Pay fine** button. The patron enters a Safaricom number and approves the M-Pesa prompt on their phone. The page then shows **Paid** automatically. The API side is described in [Fine payments with M-Pesa](#fine-payments-with-m-pesa).
+
+| Step | What happens |
+|---|---|
+| Start | The form sends only the request ID and phone number to `POST /fine-payments`; the server reads the fine amount from the database, never from the browser |
+| Wait | The page polls `GET /fine-payments/:id` every 4 seconds for up to 2 minutes; the server also asks Safaricom directly if the callback is slow |
+| Finish | On `SUCCESS` the list reloads and the fine shows **Paid**; on `FAILED` the form returns with the reason so the patron can try again |
+
+The fine is marked paid only after Safaricom confirms the payment, so a cancelled prompt or wrong PIN leaves it unpaid. The phone number is checked in the browser for a quick message and again on the server.
+
+## Testing
+
+```bash
+cd api
+npm test
+```
+
+| Test file | Covers |
+|---|---|
+| `src/borrow-requests/fine-calculator.spec.ts` | On-time returns, boundary cases (exactly on time, 1 ms late, exactly one day late, one day and an hour late), larger delays, rate scaling, invalid input |
+| `src/bookings/booking-rules.spec.ts` | Overlap detection (including back-to-back), opening hours in library time, duration limits, midnight crossing, day ranges |
+
+The endpoints are exercised end to end with the Postman collection (`docs/postman_collection.json`). To check that the client compiles, run `npm run build` inside `client`.
+
+## Known limitations
+
+- Reading lists are stored per user in the browser's `localStorage`, not on the server, so they do not follow a user to another device.
+- The JWT is stored in `localStorage` (readable by any script on the page); `httpOnly` cookies are the usual production alternative.
+- Client-side checks (route protection, form validation) are conveniences. The API verifies tokens and validates input itself.
+- Catalog filters reset when navigating away and back. Sorting happens in the browser, so it would need to move to the server if results were paginated.
+- Booking times use a fixed `+03:00` offset, which is correct for Kenya (no daylight saving) but not for zones that have it.
+- Double-booking and last-copy protection use a row lock inside a transaction. A database-level exclusion constraint would be stronger but cannot be expressed in the Prisma schema.
+- Fine payments were tested against the Daraja **sandbox** only. Safaricom does not sign callbacks, so a stronger design would confirm each callback with an STK Query. A payment stays `PENDING` until the callback arrives or the patron's page checks its status, so abandoned attempts can remain pending; a scheduled job that checks stale pending payments would be a sensible next improvement.
+- The database connection currently sets `ssl: { rejectUnauthorized: false }`, which skips certificate verification. Acceptable while learning; a production deployment should verify the certificate.
