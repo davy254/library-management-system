@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
+import { ReviewsService, type RatingSummary } from '../reviews/reviews.service';
 import { CreateBookDto } from './dto/create-book.dto';
 import { UpdateBookDto } from './dto/update-book.dto';
 
@@ -15,9 +16,20 @@ interface FindAllParams {
   limit: number;
 }
 
+function withRating<T extends { id: number }>(book: T, summary?: RatingSummary) {
+  return {
+    ...book,
+    ratingAverage: summary?.average ?? null,
+    ratingCount: summary?.count ?? 0,
+  };
+}
+
 @Injectable()
 export class BooksService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reviews: ReviewsService,
+  ) {}
 
   async create(dto: CreateBookDto) {
     await this.ensureGenreExists(dto.genreId);
@@ -58,8 +70,12 @@ export class BooksService {
       this.prisma.book.count({ where }),
     ]);
 
+    const summaries = await this.reviews.summariesForBooks(
+      data.map((book) => book.id),
+    );
+
     return {
-      data,
+      data: data.map((book) => withRating(book, summaries.get(book.id))),
       meta: {
         total,
         page: safePage,
@@ -70,18 +86,13 @@ export class BooksService {
   }
 
   async findOne(id: number) {
-    const book = await this.prisma.book.findUnique({
-      where: { id },
-      include: { genre: true },
-    });
-    if (!book) {
-      throw new NotFoundException(`Book ${id} not found`);
-    }
-    return book;
+    const book = await this.getBookOrThrow(id);
+    const summaries = await this.reviews.summariesForBooks([id]);
+    return withRating(book, summaries.get(id));
   }
 
   async update(id: number, dto: UpdateBookDto) {
-    await this.findOne(id);
+    await this.getBookOrThrow(id);
     if (dto.genreId) {
       await this.ensureGenreExists(dto.genreId);
     }
@@ -96,7 +107,7 @@ export class BooksService {
   }
 
   async remove(id: number) {
-    await this.findOne(id);
+    await this.getBookOrThrow(id);
 
     const loans = await this.prisma.borrowRequest.count({
       where: { bookId: id },
@@ -109,7 +120,18 @@ export class BooksService {
 
     return this.prisma.book.delete({ where: { id } });
   }
-  
+
+  private async getBookOrThrow(id: number) {
+    const book = await this.prisma.book.findUnique({
+      where: { id },
+      include: { genre: true },
+    });
+    if (!book) {
+      throw new NotFoundException(`Book ${id} not found`);
+    }
+    return book;
+  }
+
   private async ensureGenreExists(genreId: number) {
     const genre = await this.prisma.genre.findUnique({
       where: { id: genreId },
