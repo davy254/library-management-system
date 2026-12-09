@@ -1,3 +1,4 @@
+import StarRating from './StarRating'
 import { Link } from 'react-router-dom'
 import { useReadingList } from '../context/ReadingListContext'
 
@@ -20,6 +21,20 @@ function BookCard({ book }) {
         </Link>
       </h2>
       <p className="mt-1 text-sm text-slate-600">by {book.author}</p>
+
+
+      <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+        {book.ratingCount > 0 ? (
+          <>
+            <StarRating value={book.ratingAverage} />
+            <span>
+              {book.ratingAverage.toFixed(1)} ({book.ratingCount})
+            </span>
+          </>
+        ) : (
+          <span>No reviews yet</span>
+        )}
+      </div>
 
       <div className="mt-auto flex items-center justify-between gap-3 pt-4">
         <p className="text-xs text-slate-500">

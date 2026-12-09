@@ -3,6 +3,7 @@ export const SORT_OPTIONS = [
   { value: 'title-desc', label: 'Title (Z–A)' },
   { value: 'author-asc', label: 'Author (A–Z)' },
   { value: 'author-desc', label: 'Author (Z–A)' },
+  { value: 'rating-desc', label: 'Top rated' },
 ]
 
 const compareText = (a, b) =>
@@ -11,6 +12,15 @@ const compareText = (a, b) =>
 export function sortBooks(books, sortBy) {
   if (!SORT_OPTIONS.some((option) => option.value === sortBy)) {
     return books
+  }
+
+  if (sortBy === 'rating-desc') {
+    return [...books].sort(
+      (a, b) =>
+        (b.ratingAverage ?? -1) - (a.ratingAverage ?? -1) ||
+        (b.ratingCount ?? 0) - (a.ratingCount ?? 0) ||
+        compareText(a.title, b.title),
+    )
   }
 
   const [field, direction] = sortBy.split('-')
