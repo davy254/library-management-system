@@ -4,6 +4,8 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 
 **Stack:** NestJS and Prisma (PostgreSQL on Supabase) for the API, React, Vite and Tailwind CSS for the client, JWT authentication, and M-Pesa (Daraja sandbox) for fine payments.
 
+**Advanced feature: book reviews and star ratings.** Patrons who have borrowed and returned a book can rate it from 1 to 5 stars and leave a comment. Averages and a 1-to-5 breakdown appear on the book page, ratings show on catalog cards, and the catalog can be sorted by top rated. Librarians can moderate reviews.
+
 ## Contents
 
 - [Project structure](#project-structure)
@@ -11,10 +13,10 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 - [Schema Decisions](#schema-decisions)
 - [Prisma vs. a Document Database](#prisma-vs-a-document-database)
 - [API](#api)
-  - [Overview](#overview) · [Auth decisions](#auth-decisions) · [Borrow requests](#borrow-requests-patron) · [Admin borrow routes](#admin-borrow-routes-librarian-only) · [Fine calculation](#fine-calculation) · [Spaces and bookings](#spaces-and-bookings) · [Admin bookings](#admin-bookings-librarian-only) · [Postman collection](#postman-collection)
+  - [Overview](#overview) · [Auth decisions](#auth-decisions) · [Borrow requests](#borrow-requests-patron) · [Admin borrow routes](#admin-borrow-routes-librarian-only) · [Fine calculation](#fine-calculation) · [Spaces and bookings](#spaces-and-bookings) · [Admin bookings](#admin-bookings-librarian-only) · [Reviews and ratings](#reviews-and-ratings)· [Postman collection](#postman-collection)
 - [Fine payments with M-Pesa](#fine-payments-with-m-pesa)
 - [Frontend (client)](#frontend-client)
-  - [Routes](#routes) · [Folder structure](#folder-structure) · [Components](#components) · [Catalog](#catalog) · [Reading list, authentication and booking](#reading-list-authentication-and-booking) · [Admin pages](#admin-pages-stretch) · [Paying fines in the UI](#paying-fines-in-the-ui-stretch)
+  - [Routes](#routes) · [Folder structure](#folder-structure) · [Components](#components) · [Catalog](#catalog) · [Reading list, authentication and booking](#reading-list-authentication-and-booking) · [Admin pages](#admin-pages-stretch) · [Paying fines in the UI](#paying-fines-in-the-ui-stretch) · [Reviews and ratings](#reviews-and-ratings-advanced-feature)
 - [Testing](#testing)
 - [Known limitations](#known-limitations)
 
@@ -154,12 +156,14 @@ The trade-off is that reading a book's genre needs a join. Prisma handles this w
 
 **Indexes** on `(bookId, status)` and `(spaceId, startsAt, endsAt)` support the stock check and the booking overlap check.
 
-### Review (stretch)
+### Reviews
 
-`Review` links a user to a book through two foreign keys (`bookId` and `userId`).
-`@@unique([bookId, userId])` limits each user to one review per book, and
-deleting a book or user also deletes their reviews. The 1 to 5 rating range is
-not enforced by the schema, so it needs to be validated in the API.
+`Review` links a user to a book through two foreign keys (`bookId` and `userId`), with a 1 to 5 `rating`, an optional `comment`, and `createdAt` / `updatedAt` timestamps.
+
+- `@@unique([bookId, userId])` limits each user to one review per book. The API checks first for a friendly message, and the constraint settles any race between two simultaneous requests.
+- Deleting a book or user also deletes their reviews (`onDelete: Cascade`), unlike loans and bookings, which are protected history.
+- The 1 to 5 range is enforced by the API (the schema cannot express it).
+- An index on `(bookId, createdAt)` supports listing a book's newest reviews.
 
 ## Prisma vs. a Document Database
 
@@ -201,6 +205,13 @@ Public routes need no token. Routes marked **Librarian** need an `Authorization:
 | GET | `/fine-payments/:id` | Payment owner | Payment status |
 | POST | `/fine-payments/callback/:secret` | Safaricom | Payment result (secret in the URL) |
 | GET | `/admin/fine-payments` | Librarian | List payments; `meta.collected` is the total of successful ones |
+| GET | `/books/:bookId/reviews` | Public | Reviews for a book, with `summary` (average, count, 1 to 5 breakdown) |
+| GET | `/books/:bookId/reviews/mine` | Logged in | Whether the caller may review this book, and their review |
+| POST | `/books/:bookId/reviews` | Logged in | Review a book you have returned (one per book) |
+| PATCH | `/reviews/:id` | Author | Edit your review |
+| DELETE | `/reviews/:id` | Author or librarian | Delete a review |
+
+`GET /books` and `GET /books/:id` also return `ratingAverage` and `ratingCount` for each book.
 
 ### Auth decisions
 
@@ -251,6 +262,19 @@ Both require a valid JWT and the `LIBRARIAN` role (`401` without a token, `403` 
 **Notes.** `note` is the patron's message; `decisionNote` is the librarian's reason (for example why a request was rejected).
 
 **Books with history.** A book that has borrow requests cannot be deleted (`409`), because loan history is protected.
+
+### Reviews and ratings
+
+| Rule | Behaviour |
+|---|---|
+| Who can review | Only a patron with a `RETURNED` borrow request for that book (`403` otherwise). The rule lives in one method, `hasReturnedBook` |
+| One review per book | A second attempt returns `409`; editing is done with `PATCH` |
+| Rating and comment | Whole number 1 to 5 (`400` otherwise); optional comment of up to 1000 characters, trimmed, with an empty comment stored as `null` |
+| Edit | Authors only. Someone else's review id returns `404`, so ids are not revealed |
+| Delete | Authors, or any librarian (moderation). Librarians can remove reviews but not rewrite them |
+| Privacy | Reviews show the reviewer's **name** only, never their email |
+
+`GET /books/:bookId/reviews` returns `{ data, meta, summary }`, where `summary` has the average (one decimal, or `null` with no reviews), the review count and a `distribution` of counts for 1 to 5 stars. One grouped query computes all three. The catalog list uses a second grouped query for the whole page of books, so ratings cost one extra query rather than one per book.
 
 ### Fine calculation
 
@@ -331,12 +355,14 @@ Librarians manage bookings by finding them here and cancelling with `PATCH /book
 | Admin - Bookings | List with filters (`spaceId`, `status`, `date`, `upcoming`), cancel any booking |
 | Fine Payments | Start a payment (plus invalid phone, not-your-request and no-token cases), check status, and a wrong-secret callback case |
 | Admin - Fine Payments | List payments (all, paid, failed) and a patron-forbidden case |
+| Reviews | List, my status, create (plus duplicate, not-returned, invalid rating, unknown book and no-token cases), edit, delete, and librarian moderation |
 
 **Using it:**
 1. Import the collection into Postman.
 2. In the collection's **Variables** tab, set the *current values* of `patronEmail`, `patronPassword`, `librarianEmail` and `librarianPassword` to real accounts (a librarian is a normal account promoted in the database).
 3. Run **Login as Patron** and **Login as Librarian**. Their test scripts store the tokens in `patronToken` and `librarianToken`.
 4. To try the payment requests, set the current values of `mpesaPhone` (a Safaricom number) and `borrowRequestId` (a returned request with an unpaid fine).
+5. To try the review requests, set the current value of `notReturnedBookId` to a book the patron has not returned, and make sure the patron has a returned loan for `bookId` (create, approve and return a request first).
 
 Create requests save the new record's id (`borrowRequestId`, `bookingId`) so approving, returning and cancelling work without copying ids. A collection-level pre-request script generates a booking slot one week ahead (10:00 to 11:30, UTC+3), so booking requests keep working as time passes. Optional query filters are included as unticked parameters.
 
@@ -563,6 +589,7 @@ React + Vite single-page app. Patrons browse and search the catalog, keep a read
 - Librarian pages for requests, bookings and fine payments
 - Pay fines with M-Pesa
 - Loading skeletons, error messages with retry, and empty states
+- Book reviews and star ratings: average and breakdown on each book, stars on catalog cards, a "Top rated" sort, and a review form for patrons who have returned the book
 
 ### Tech stack
 - React (Vite) for the UI
@@ -635,6 +662,10 @@ All requests go through a shared axios instance in `client/src/api/client.js`. I
 | `AdminTabs`, `Pagination` | Shared pieces of the admin pages: the section tabs and the previous/next controls |
 | `FormField` | Label, input (or select) and error or hint text, with accessibility attributes, shared by the forms |
 | `PayFine` | Phone form, polling and result messages for paying a fine with M-Pesa |
+| `StarRating` | Read-only stars that handle decimal averages (4.5 fills nine tenths of the row) using clipped overlapping rows, with an accessible label |
+| `StarInput` | Star picker built from visually hidden radio buttons, so it works with the keyboard and screen readers |
+| `BookReviews` | The reviews section on the book page: average, 1 to 5 breakdown, paginated review list, and edit, delete or moderator-delete actions |
+| `ReviewForm` | Create or edit a review, with validation and server error messages |
 
 ### Catalog
 
@@ -840,6 +871,20 @@ Client-side validation (shown under each field) mirrors the API's rules for fast
 
 `client/src/components/FormField.jsx` renders a label, an input (or a select, via `as="select"`) and its error or hint text, with `aria-invalid` and `aria-describedby` wired up for accessibility. It is used by the registration, booking and admin filter forms.
 
+### Reviews and ratings (advanced feature)
+
+On a book's page, everyone sees the average, the review count, a bar chart of 1 to 5 star counts and the list of reviews (five at a time, with **Show more reviews**). What the write area shows depends on who is looking:
+
+| Visitor | Sees |
+|---|---|
+| Logged out | A **Log in** link that returns to the same book |
+| Logged in, has not returned the book | "You can review this book after you have borrowed and returned it." |
+| Logged in, has returned it | The review form |
+| Already reviewed | Their review marked "Your review" with **Edit** and **Delete** |
+| Librarian | **Delete (moderator)** on every review |
+
+After posting, editing or deleting, the page refetches, and the header rating updates immediately because `BookReviews` reports its summary up to `BookDetail`. Catalog cards show the average and count (or "No reviews yet"), and the **Top rated** sort orders by average, then by number of reviews, with unreviewed books last. Sorting orders only the books already loaded, like the other sorts.
+
 ### Admin pages (stretch)
 
 Librarians get an **Admin** link in the navbar with three pages, all built on the admin API routes:
@@ -890,3 +935,5 @@ The endpoints are exercised end to end with the Postman collection (`docs/postma
 - Double-booking and last-copy protection use a row lock inside a transaction. A database-level exclusion constraint would be stronger but cannot be expressed in the Prisma schema.
 - Fine payments were tested against the Daraja **sandbox** only. Safaricom does not sign callbacks, so a stronger design would confirm each callback with an STK Query. A payment stays `PENDING` until the callback arrives or the patron's page checks its status, so abandoned attempts can remain pending; a scheduled job that checks stale pending payments would be a sensible next improvement.
 - The database connection currently sets `ssl: { rejectUnauthorized: false }`, which skips certificate verification. Acceptable while learning; a production deployment should verify the certificate.
+- Only patrons with a returned loan can review a book, so a brand-new catalog has no reviews until loans are returned. There is no "report this review" flow; librarians moderate by deleting.
+- The "Top rated" sort orders only the books already loaded in the catalog, not the whole database.
