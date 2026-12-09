@@ -9,10 +9,11 @@ import { AuthModule } from './auth/auth.module';
 import { BorrowRequestsModule } from './borrow-requests/borrow-requests.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { FinePaymentsModule } from './fine-payments/fine-payments.module';
+import { ReviewsModule } from './reviews/reviews.module';
 
 
 @Module({
-  imports: [PrismaModule, GenresModule, BooksModule, AuthModule, UsersModule, BorrowRequestsModule, BookingsModule, FinePaymentsModule],
+  imports: [PrismaModule, GenresModule, BooksModule, AuthModule, UsersModule, BorrowRequestsModule, BookingsModule, FinePaymentsModule,ReviewsModule],
   controllers: [AppController],
   providers: [AppService],
 })

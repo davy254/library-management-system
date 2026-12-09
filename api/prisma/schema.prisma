@@ -74,6 +74,7 @@ model Review {
   rating    Int
   comment   String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   bookId Int
   book   Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
@@ -99,12 +100,12 @@ model BorrowRequest {
   userId Int
   user   User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  bookId Int
-  book   Book @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  bookId       Int
+  book         Book          @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  finePayments FinePayment[]
 
   @@index([userId])
   @@index([bookId, status])
-  finePayments FinePayment[]
 }
 
 model Space {

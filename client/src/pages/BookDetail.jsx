@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import axios from 'axios'
 import api from '../api/client'
+import BookReviews from '../components/BookReviews'
+import StarRating from '../components/StarRating'
 
 function Detail({ label, children }) {
   return (
@@ -18,16 +20,23 @@ function Detail({ label, children }) {
 function BookDetail() {
   const { id } = useParams()
   const [book, setBook] = useState(null)
+  const [summary, setSummary] = useState(null)
   const [status, setStatus] = useState('loading')
   const [message, setMessage] = useState('')
   const [attempt, setAttempt] = useState(0)
   const { isInList, addBook, removeBook } = useReadingList()
   const saved = book ? isInList(book.id) : false
 
+  const rating = summary ?? {
+    average: book?.ratingAverage ?? null,
+    count: book?.ratingCount ?? 0,
+  }
+
   useEffect(() => {
     const controller = new AbortController()
 
     setStatus('loading')
+    setSummary(null)
 
     api
       .get(`/books/${id}`, { signal: controller.signal })
@@ -110,43 +119,62 @@ function BookDetail() {
       )}
 
       {status === 'ready' && book && (
-        <article className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-          <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
-            {book.genre?.name ?? 'Uncategorized'}
-          </span>
+        <>
+          <article className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
+            <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
+              {book.genre?.name ?? 'Uncategorized'}
+            </span>
 
-          <h1 className="mt-4 text-3xl font-bold text-slate-900">
-            {book.title}
-          </h1>
-          <p className="mt-1 text-lg text-slate-600">by {book.author}</p>
-          <button
-            type="button"
-            aria-pressed={saved}
-            onClick={() => (saved ? removeBook(book.id) : addBook(book))}
-            className={`mt-6 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-              saved
-                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {saved ? '✓ In your reading list (click to remove)' : '+ Add to reading list'}
-          </button>
+            <h1 className="mt-4 text-3xl font-bold text-slate-900">
+              {book.title}
+            </h1>
+            <p className="mt-1 text-lg text-slate-600">by {book.author}</p>
 
-          <dl className="mt-8 grid grid-cols-1 gap-6 border-t border-slate-100 pt-6 sm:grid-cols-2">
-            <Detail label="Published">{book.publishedYear ?? '—'}</Detail>
-            <Detail label="ISBN">{book.isbn ?? '—'}</Detail>
-            <Detail label="Copies">
-              {book.totalCopies} {book.totalCopies === 1 ? 'copy' : 'copies'}
-            </Detail>
-            <Detail label="Added to catalog">
-              {new Date(book.createdAt).toLocaleDateString(undefined, {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
-            </Detail>
-          </dl>
-        </article>
+            <div className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+              {rating.count > 0 ? (
+                <>
+                  <StarRating value={rating.average} size="h-5 w-5" />
+                  <span>
+                    {rating.average.toFixed(1)} · {rating.count}{' '}
+                    {rating.count === 1 ? 'review' : 'reviews'}
+                  </span>
+                </>
+              ) : (
+                <span>No reviews yet</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={saved}
+              onClick={() => (saved ? removeBook(book.id) : addBook(book))}
+              className={`mt-6 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                saved
+                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {saved ? '✓ In your reading list (click to remove)' : '+ Add to reading list'}
+            </button>
+
+            <dl className="mt-8 grid grid-cols-1 gap-6 border-t border-slate-100 pt-6 sm:grid-cols-2">
+              <Detail label="Published">{book.publishedYear ?? '—'}</Detail>
+              <Detail label="ISBN">{book.isbn ?? '—'}</Detail>
+              <Detail label="Copies">
+                {book.totalCopies} {book.totalCopies === 1 ? 'copy' : 'copies'}
+              </Detail>
+              <Detail label="Added to catalog">
+                {new Date(book.createdAt).toLocaleDateString(undefined, {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
+              </Detail>
+            </dl>
+          </article>
+
+          <BookReviews key={book.id} bookId={book.id} onSummary={setSummary} />
+        </>
       )}
     </main>
   )
