@@ -1,3 +1,4 @@
+![CI](https://github.com/davy254/library-management-system/actions/workflows/ci.yml/badge.svg)
 # Library Management System
 
 A full-stack library system: patrons browse the catalog, keep a reading list, request books, book study spaces and pay late fines with M-Pesa; librarians approve requests, record returns and manage bookings.

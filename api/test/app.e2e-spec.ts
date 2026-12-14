@@ -1,29 +1,34 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { bearer, createTestApp, PATRON, type TestApp } from './helpers/e2e-app';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+describe('App (e2e)', () => {
+  let ctx: TestApp;
 
   beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
+    ctx = await createTestApp();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
+  afterEach(async () => {
+    await ctx.app.close();
+  });
+
+  it('starts with the real modules, without a database', () => {
+    expect(ctx.app).toBeDefined();
+  });
+
+  it('GET / needs a login', () => {
+    return request(ctx.server).get('/').expect(401);
+  });
+
+  it('GET / greets a logged-in user', () => {
+    return request(ctx.server)
       .get('/')
+      .set('Authorization', bearer(PATRON))
       .expect(200)
       .expect('Hello World!');
   });
 
-  afterEach(async () => {
-    await app.close();
+  it('answers an unknown route with 404', () => {
+    return request(ctx.server).get('/no-such-route').expect(404);
   });
 });

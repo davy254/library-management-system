@@ -11,4 +11,10 @@ export class AppController {
   getHello(): string {
     return this.appService.getHello();
   }
+
+  // Public on purpose: the hosting platform calls this without a login.
+  @Get('health')
+  getHealth() {
+    return this.appService.getHealth();
+  }
 }
