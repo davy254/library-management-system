@@ -1013,6 +1013,16 @@ These need a real database or real network, so they are not automated:
 `.github/workflows/ci.yml` runs on every push. The API job installs dependencies, generates the Prisma client, then runs the unit tests, the end-to-end tests and the build. The client job runs the build. The `main` branch requires a pull request with both checks passing.
 
 
+## Deployment
+
+| Part | Host | URL |
+|---|---|---|
+| API | Render web service | https://library-management-system-4l4k.onrender.com |
+| Client | Render static site | https://library-management-system-frontend-l5xa.onrender.com/ |
+| Database | Supabase PostgreSQL | |
+
+Pushes to `main` redeploy both services after CI passes. The API uses `GET /health` as its health check. Build commands, environment variables, the migration step and the issues met while deploying are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Known limitations
 
 - Reading lists are stored per user in the browser's `localStorage`, not on the server, so they do not follow a user to another device.
@@ -1025,3 +1035,9 @@ These need a real database or real network, so they are not automated:
 - The database connection currently sets `ssl: { rejectUnauthorized: false }`, which skips certificate verification. Acceptable while learning; a production deployment should verify the certificate.
 - Only patrons with a returned loan can review a book, so a brand-new catalog has no reviews until loans are returned. There is no "report this review" flow; librarians moderate by deleting.
 - The "Top rated" sort orders only the books already loaded in the catalog, not the whole database.
+- A login token stays valid until it expires (one hour), even if the account is deleted or its role changes, because the role is read from the token rather than the database.
+- CORS allows every origin (`app.enableCors()`). Restricting it to the client's address would be a sensible hardening step.
+- The M-Pesa callback secret is part of the URL, so it can appear in hosting logs. Rotate it if logs are shared.
+- The automated tests replace Prisma with a mock, so they do not check the SQL, the migrations or the row locks. Those are covered by the manual checks listed under [Testing](#testing). The API's response shapes for fields hidden by `select` (for example that reviews never show email addresses) are checked by hand, not by the e2e tests.
+- Unit tests cover the services that carry the main risks. The books, genres and users services, the M-Pesa HTTP client and the whole client have no automated tests.
+- Free hosting instances sleep when idle, so the first request after a quiet period can take close to a minute, and a payment callback can arrive while the API is waking up.
