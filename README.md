@@ -1,5 +1,8 @@
-![CI](https://github.com/davy254/library-management-system/actions/workflows/ci.yml/badge.svg)
 # Library Management System
+
+# Library Management System
+
+![CI](https://github.com/davy254/library-management-system/actions/workflows/ci.yml/badge.svg)
 
 A full-stack library system: patrons browse the catalog, keep a reading list, request books, book study spaces and pay late fines with M-Pesa; librarians approve requests, record returns and manage bookings.
 
@@ -19,6 +22,7 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 - [Frontend (client)](#frontend-client)
   - [Routes](#routes) · [Folder structure](#folder-structure) · [Components](#components) · [Catalog](#catalog) · [Reading list, authentication and booking](#reading-list-authentication-and-booking) · [Admin pages](#admin-pages-stretch) · [Paying fines in the UI](#paying-fines-in-the-ui-stretch) · [Reviews and ratings](#reviews-and-ratings-advanced-feature)
 - [Testing](#testing)
+- [Deployment](#deployment)
 - [Known limitations](#known-limitations)
 
 ## Project structure
@@ -26,6 +30,10 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 ```
 library-management-system/
 ├── README.md
+├── DEPLOYMENT.md                   hosting setup and issues resolved
+├── .github/
+│   ├── workflows/ci.yml            tests and builds on every push
+│   └── pull_request_template.md
 ├── docs/
 │   └── postman_collection.json     requests for every endpoint
 ├── api/                            NestJS API
@@ -35,17 +43,23 @@ library-management-system/
 │   │   ├── migrations/             recorded database changes
 │   │   └── seed.ts                 genres, books and spaces
 │   ├── prisma7.config.ts           Prisma CLI configuration (reads DATABASE_URL)
+│   ├── test/                       end-to-end tests and shared test helpers
+│   │   ├── helpers/                Prisma mock, frozen clock, e2e app builder
+│   │   └── *.e2e-spec.ts           auth, roles, bookings, borrow and review flow, health
 │   └── src/
-│       ├── main.ts                 validation pipe and CORS
+│       ├── main.ts                 starts the server
+│       ├── app.setup.ts            validation pipe and CORS, shared with the tests
 │       ├── auth/                   register, login, JWT strategy, guards, roles
 │       ├── users/                  profile
 │       ├── genres/                 genre CRUD
 │       ├── books/                  book CRUD, search, filtering, pagination
 │       ├── borrow-requests/        requests, admin routes, fine calculator
 │       ├── bookings/               spaces, bookings, booking rules
+│       ├── reviews/                reviews and ratings
 │       ├── fine-payments/          M-Pesa payments and admin list
 │       ├── prisma/                 PrismaService and PrismaModule
 │       └── generated/prisma/       generated Prisma client (not committed)
+│   (unit tests, `*.spec.ts`, sit next to the code they test)
 └── client/                         React + Vite app
     ├── .env                        VITE_API_URL
     └── src/                        see "Folder structure" under Frontend
@@ -53,7 +67,8 @@ library-management-system/
 
 ## Getting started
 
-**Prerequisites:** Node.js and npm, a PostgreSQL database (this project uses Supabase), and optionally Postman for the API and a tunnel such as ngrok for testing payments.
+**Prerequisites:** Node.js 24.9 or newer (the API is built on Nest 12, which ships as ES modules and needs it, and the tests need it too), npm, a PostgreSQL database (this project uses Supabase), and optionally Postman for the API and a tunnel such as ngrok for testing payments.
+
 
 ### Run the API
 
@@ -211,6 +226,7 @@ Public routes need no token. Routes marked **Librarian** need an `Authorization:
 | POST | `/books/:bookId/reviews` | Logged in | Review a book you have returned (one per book) |
 | PATCH | `/reviews/:id` | Author | Edit your review |
 | DELETE | `/reviews/:id` | Author or librarian | Delete a review |
+| GET | `/health` | Public | Liveness check for the hosting platform. Answers `{"status":"ok"}` and never queries the database |
 
 `GET /books` and `GET /books/:id` also return `ratingAverage` and `ratingCount` for each book.
 
@@ -534,7 +550,7 @@ The response is `{ data, meta }`. `meta` has `total`, `page`, `limit` and `total
 - **Phone numbers are masked for librarians.** The admin route returns numbers such as `2547***678`; full numbers never leave the server.
 - **Secrets.** Keep all `MPESA_*` values out of git and out of logs. Do not paste them into chat or issue trackers.
 
-### Testing
+### Trying a payment
 
 1. Create a returned borrow request with a fine (approve it, then return it after the due date).
 2. Log in as that patron and copy the JWT.
@@ -602,7 +618,7 @@ React + Vite single-page app. Patrons browse and search the catalog, keep a read
 
 Setup steps are in [Getting started](#run-the-client). The API address is read from `VITE_API_URL` in `client/.env`.
 
-The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts`), because the client and API run on different ports.
+The API must allow cross-origin requests (`app.enableCors()` in `api/src/app.setup.ts`), because the client and API run on different origins.
 
 ### Routes
 
