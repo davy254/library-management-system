@@ -10,6 +10,44 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 
 **Advanced feature: book reviews and star ratings.** Patrons who have borrowed and returned a book can rate it from 1 to 5 stars and leave a comment. Averages and a 1-to-5 breakdown appear on the book page, ratings show on catalog cards, and the catalog can be sorted by top rated. Librarians can moderate reviews.
 
+
+## Features
+
+**Patrons**
+- Browse the catalog with debounced search, genre filter and sorting (including top rated)
+- Keep a reading list that survives page reloads and merges into the account at login
+- Request books, track request status, due dates and fines
+- Book study spaces, with clash detection, and cancel bookings
+- Pay late fines with M-Pesa
+- Rate and review books they have returned (the advanced feature)
+
+**Librarians**
+- Approve, reject and mark requests as returned, with automatic fines for late returns
+- View and cancel bookings, and see M-Pesa payments with masked phone numbers
+- Moderate reviews
+
+**Engineering**
+- JWT authentication with role-based access, validation on every input, and rate-limited login
+- Row locking to prevent double-booking and over-lending
+- Automated unit and end-to-end tests, run by GitHub Actions on every push
+- Deployed on Render with a Supabase PostgreSQL database
+
+**Live app:** <https://library-management-system-frontend-l5xa.onrender.com>
+
+## Screenshots
+
+| Catalog | Book page with reviews |
+|---|---|
+| ![Catalog](docs/screenshots/catalog.png) | ![Book detail](docs/screenshots/book-detail.png) |
+
+| My requests and fines | Librarian requests |
+|---|---|
+| ![My requests](docs/screenshots/my-requests.png) | ![Admin requests](docs/screenshots/admin-requests.png) |
+
+| Booking a space | Passing CI |
+|---|---|
+| ![Booking](docs/screenshots/booking.png) | ![CI run](docs/screenshots/ci.png) |
+
 ## Contents
 
 - [Project structure](#project-structure)
