@@ -10,28 +10,14 @@ import {
 } from '../../test/helpers/prisma-mock';
 import { FINE_RATE_PER_DAY, LOAN_PERIOD_DAYS } from './borrow-policy';
 import { BorrowRequestsService } from './borrow-requests.service';
+import { freezeClock, unfreezeClock } from '../../test/helpers/clock';
+
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const NOW = new Date('2026-12-10T09:00:00.000Z');
 
-// Freeze only the clock; promises and timers keep working normally.
-const REAL_EXCEPT_DATE = [
-  'hrtime',
-  'nextTick',
-  'performance',
-  'queueMicrotask',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'requestIdleCallback',
-  'cancelIdleCallback',
-  'setImmediate',
-  'clearImmediate',
-  'setInterval',
-  'clearInterval',
-  'setTimeout',
-  'clearTimeout',
-] as const;
+
 
 type Loan = Record<string, unknown>;
 
@@ -56,13 +42,13 @@ describe('BorrowRequestsService', () => {
   let service: BorrowRequestsService;
 
   beforeEach(() => {
-    jest.useFakeTimers({ now: NOW, doNotFake: [...REAL_EXCEPT_DATE] });
+    freezeClock(NOW);
     prisma = createPrismaMock();
     service = new BorrowRequestsService(asPrisma(prisma));
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    unfreezeClock();
   });
 
   describe('create', () => {
