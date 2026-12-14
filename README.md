@@ -17,7 +17,7 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 - [Schema Decisions](#schema-decisions)
 - [Prisma vs. a Document Database](#prisma-vs-a-document-database)
 - [API](#api)
-  - [Overview](#overview) · [Auth decisions](#auth-decisions) · [Borrow requests](#borrow-requests-patron) · [Admin borrow routes](#admin-borrow-routes-librarian-only) · [Fine calculation](#fine-calculation) · [Spaces and bookings](#spaces-and-bookings) · [Admin bookings](#admin-bookings-librarian-only) · [Reviews and ratings](#reviews-and-ratings)· [Postman collection](#postman-collection)
+  - [Overview](#overview) · [Auth decisions](#auth-decisions) · [Borrow requests](#borrow-requests-patron) · [Admin borrow routes](#admin-borrow-routes-librarian-only) · [Fine calculation](#fine-calculation) · [Spaces and bookings](#spaces-and-bookings) · [Admin bookings](#admin-bookings-librarian-only) · [Reviews and ratings](#reviews-and-ratings) · [Postman collection](#postman-collection)
 - [Fine payments with M-Pesa](#fine-payments-with-m-pesa)
 - [Frontend (client)](#frontend-client)
   - [Routes](#routes) · [Folder structure](#folder-structure) · [Components](#components) · [Catalog](#catalog) · [Reading list, authentication and booking](#reading-list-authentication-and-booking) · [Admin pages](#admin-pages-stretch) · [Paying fines in the UI](#paying-fines-in-the-ui-stretch) · [Reviews and ratings](#reviews-and-ratings-advanced-feature)
@@ -325,7 +325,7 @@ The function has no database access and no dependency on the current time, so it
 
 | Rule | Value |
 |---|---|
-| Must start in the future | |
+| Start Time | Must start in the future |
 | Opening hours | 08:00 to 20:00, judged in the library's time zone (`Africa/Nairobi`) rather than the server's |
 | Duration | 30 minutes to 4 hours, within a single day |
 | Advance booking | Up to 30 days ahead |
@@ -446,7 +446,7 @@ If the callback is late or lost, the status route asks Safaricom directly once t
 1. Sign up or log in at <https://developer.safaricom.co.ke>.
 2. Under **My Apps**, create a sandbox app and enable the M-Pesa Express (Lipa na M-Pesa Online) product.
 3. Copy the **Consumer Key** and **Consumer Secret** from the app's Keys tab.
-4. On the M-Pesa Express API page, copy the sandbox **Passkey**. Confirm the test **shortcode** there too (`174379` in the tutorials this guide was based on).
+4. On the M-Pesa Express API page, copy the sandbox **Passkey**. Confirm the test **shortcode** there too (174379 is the usual sandbox value).
 
 **2. Set environment variables** in `api/.env` (never commit this file):
 
@@ -567,7 +567,7 @@ The response is `{ data, meta }`. `meta` has `total`, `page`, `limit` and `total
 | Symptom | Likely cause |
 | --- | --- |
 | `500 Payments are not configured` | A `MPESA_*` variable is missing in `api/.env`, or the API was not restarted |
-| `502` on start | Wrong consumer key, secret, passkey or shortcode; check the API console log for Safaricom's response |
+| `502` when starting a payment | Wrong consumer key, secret, passkey or shortcode; check the API console log for Safaricom's response |
 | Payment stays `PENDING` | Callback not arriving (tunnel down or address changed). The status route checks Safaricom after 20 seconds |
 | Callback returns `404` | Secret in the callback URL does not match `MPESA_CALLBACK_SECRET` |
 | `409 payment already in progress` | Wait about 2 minutes or finish the open prompt |
@@ -692,7 +692,7 @@ All requests go through a shared axios instance in `client/src/api/client.js`. I
 
 | State | When | What the user sees |
 |---|---|---|
-| Loading | Request in flight | A loading message |
+| Loading | Request in flight | Skeleton placeholders (see Skeleton loading) |
 | Not found | API responds `404` (or `400` for a non-numeric id) | "Book not found" |
 | Error | Server unreachable or `5xx` | A message and a **Try again** button |
 | Ready | Book received | Full book details |
@@ -705,7 +705,7 @@ The page tracks these with a single `status` value, so it can only be in one sta
 
 | State | What the user sees |
 |---|---|
-| Loading | A loading message while the request is in flight |
+| Loading | Skeleton placeholders (see Skeleton loading) |
 | Error | A message that depends on the failure (server error or unreachable server) and a **Try again** button |
 | Empty | "No books match your search." when filters are active, or "The catalog is empty." |
 | Success | A responsive grid (1, 2 or 3 columns) of book cards, keyed by book id |
@@ -912,7 +912,7 @@ Librarians get an **Admin** link in the navbar with three pages, all built on th
 | `/admin/bookings` | Filter by space, date, status and "upcoming only"; shows who booked each space; **Cancel booking**; paginated |
 | `/admin/payments` | Filter by status (All, Paid, Failed, Pending); shows the patron, book, amount, M-Pesa receipt code and time; masked phone number; total collected; paginated |
 
-After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies are available" when approving the last copy, or a conflict when two librarians act on the same request).
+After every action the page refetches from the API, so lists, counts and pagination always reflect the server's state. The server's own error messages are shown on the affected row (for example "No copies of … are available" when approving the last copy, or a conflict when two librarians act on the same request).
 
 **Access control:** `AdminRoute` wraps `ProtectedRoute` and shows "Librarians only" to logged-in users who are not librarians. This is a usability feature only: the API verifies the role from the signed JWT on every admin request (`403` otherwise), so editing the role in browser storage reveals the page but not any data. The role comes from the user object saved at login, so a newly promoted librarian must log in again.
 
@@ -935,7 +935,7 @@ The API has two layers of automated tests, both run by Jest. Neither needs a dat
 ```bash
 cd api
 npm test            # unit tests, 231 tests in 10 suites
-npm run test:e2e    # end-to-end tests, 221 tests in 6 suites
+npm run test:e2e    # end-to-end tests, 220 tests in 6 suites
 npm run test:cov    # unit tests with a coverage report
 ```
 
@@ -980,17 +980,28 @@ The e2e tests also check that the server owns the sensitive fields: the user, st
 
 ### Coverage
 
-Run `npm run test:cov` for the full report. The files that carry the highest risk (security checks, money and booking rules) are fully covered by the unit tests:
+`npm run test:cov` prints the full report for the unit tests (59% of lines overall). The files that carry the highest risk (security checks, money and booking rules) are covered as follows:
 
-| File | Lines covered |
-|---|---|
-| `auth/auth.service.ts`, `auth/roles.guard.ts`, `auth/jwt-auth.guard.ts` | 100% |
-| `bookings/booking-rules.ts`, `bookings/bookings.service.ts` | 100% |
-| `borrow-requests/fine-calculator.ts`, `borrow-policy.ts`, `borrow-requests.service.ts` | 100% |
-| `fine-payments/fine-payments.service.ts` | 100% |
-| `reviews/reviews.service.ts` | 100% |
+| File | Lines | Branches |
+|---|---|---|
+| `auth/auth.service.ts` | 100% | 87.5% |
+| `auth/roles.guard.ts` | 100% | 90% |
+| `auth/jwt-auth.guard.ts` | 100% | 100% |
+| `bookings/booking-rules.ts` | 100% | 100% |
+| `bookings/bookings.service.ts` | 100% | 97.1% |
+| `borrow-requests/fine-calculator.ts` | 100% | 100% |
+| `borrow-requests/borrow-policy.ts` | 100% | 100% |
+| `borrow-requests/borrow-requests.service.ts` | 100% | 97.2% |
+| `fine-payments/fine-payments.service.ts` | 100% | 95.1% |
+| `fine-payments/fine-payments.controller.ts` (callback secret check) | 90.9% | 86.7% |
+| `reviews/reviews.service.ts` | 100% | 94.6% |
 
-The overall figure is lower (about 59% from the unit tests alone) because plain CRUD code, the M-Pesa HTTP client and connection setup are not unit tested. The end-to-end suites exercise the routes of those services, but they are not part of the coverage report. A single overall number says little, so the table above names the files that matter.
+The overall figure is lower because some files are not unit tested at all:
+
+- The books, genres and users services are plain CRUD, and the M-Pesa HTTP client (`mpesa.service.ts`, 7.5%) makes real network calls.
+- Controllers, `jwt.strategy.ts`, `auth.controller.ts` and `app.setup.ts` show 0% in this report because only the end-to-end tests run them. The e2e suites are not part of the coverage report.
+
+A single overall number says little, so the table names the files that matter.
 
 ### Bugs the tests found
 
@@ -1017,9 +1028,9 @@ These need a real database or real network, so they are not automated:
 
 | Part | Host | URL |
 |---|---|---|
-| API | Render web service | https://library-management-system-4l4k.onrender.com |
-| Client | Render static site | https://library-management-system-frontend-l5xa.onrender.com/ |
-| Database | Supabase PostgreSQL | |
+| API | Render web service | <https://library-management-system-4l4k.onrender.com> |
+| Client | Render static site | <https://library-management-system-frontend-l5xa.onrender.com> |
+| Database | Supabase PostgreSQL | Private (the connection string lives in Render's environment settings) |
 
 Pushes to `main` redeploy both services after CI passes. The API uses `GET /health` as its health check. Build commands, environment variables, the migration step and the issues met while deploying are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
