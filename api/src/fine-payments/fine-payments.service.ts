@@ -10,6 +10,7 @@ import { MpesaService } from './mpesa.service';
 
 const PUSH_TIMEOUT_MS = 2 * 60 * 1000; // a pending attempt blocks a new one for 2 minutes
 const QUERY_AFTER_MS = 20 * 1000; // ask Safaricom directly if no callback after 20 seconds
+const AMOUNT_MISMATCH = 'Amount mismatch'; // start of the resultDesc of a payment rejected for its amount
 
 interface CallbackItem {
   Name: string;
@@ -223,6 +224,8 @@ export class FinePaymentsService {
 
     const items = callback.CallbackMetadata?.Item ?? [];
     const find = (name: string) => items.find((i) => i.Name === name)?.Value;
+    // Safaricom can leave Amount out. Missing is not the same as zero or wrong.
+    const rawAmount = find('Amount');
 
     await this.applyResult(
       callback.CheckoutRequestID,
@@ -230,7 +233,7 @@ export class FinePaymentsService {
       callback.ResultDesc ?? '',
       {
         receipt: find('MpesaReceiptNumber')?.toString(),
-        amount: Number(find('Amount')),
+        amount: rawAmount === undefined ? undefined : Number(rawAmount),
       },
     );
   }
@@ -245,15 +248,31 @@ export class FinePaymentsService {
     const payment = await this.prisma.finePayment.findUnique({
       where: { checkoutRequestId },
     });
-    if (!payment || payment.status !== FinePaymentStatus.PENDING) {
-      return; // unknown ID, or already handled
+    if (!payment) {
+      return; // unknown ID
+    }
+
+    // A success can arrive after the payment was marked FAILED (for example, a slow
+    // callback after a status check gave up). The money was taken, so record it, unless
+    // the payment was rejected for a wrong amount.
+    const isLateSuccess =
+      payment.status === FinePaymentStatus.FAILED &&
+      resultCode === 0 &&
+      Boolean(paid?.receipt) &&
+      !payment.resultDesc?.startsWith(AMOUNT_MISMATCH);
+
+    if (payment.status !== FinePaymentStatus.PENDING && !isLateSuccess) {
+      return; // already handled
+    }
+    if (isLateSuccess) {
+      this.logger.warn(`Late success for payment ${payment.id}, receipt ${paid?.receipt}`);
     }
 
     const now = new Date();
 
     if (resultCode !== 0) {
       await this.prisma.finePayment.updateMany({
-        where: { id: payment.id, status: FinePaymentStatus.PENDING },
+        where: { id: payment.id, status: payment.status },
         data: {
           status: FinePaymentStatus.FAILED,
           resultCode,
@@ -269,11 +288,11 @@ export class FinePaymentsService {
         `Amount mismatch on payment ${payment.id}: expected ${payment.amount}, got ${paid.amount}`,
       );
       await this.prisma.finePayment.updateMany({
-        where: { id: payment.id, status: FinePaymentStatus.PENDING },
+        where: { id: payment.id, status: payment.status },
         data: {
           status: FinePaymentStatus.FAILED,
           resultCode,
-          resultDesc: `Amount mismatch: received ${paid.amount}`,
+          resultDesc: `${AMOUNT_MISMATCH}: received ${paid.amount}`,
           completedAt: now,
         },
       });
@@ -282,7 +301,7 @@ export class FinePaymentsService {
 
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.finePayment.updateMany({
-        where: { id: payment.id, status: FinePaymentStatus.PENDING },
+        where: { id: payment.id, status: payment.status },
         data: {
           status: FinePaymentStatus.SUCCESS,
           resultCode,
