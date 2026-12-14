@@ -41,6 +41,7 @@ const ROUTES: RouteRule[] = [
   route('get', '/spaces', 'public'),
   route('get', '/books/:bookId/reviews', 'public'),
   route('post', '/fine-payments/callback/:secret', 'public'), // protected by its own secret
+  route('get', '/health', 'public'),
 
   // Any logged-in user
   route('get', '/', 'login'),
