@@ -17,11 +17,18 @@ const config: Config = {
   transform: {
     '^.+\\.(t|j)s$': 'ts-jest',
   },
-  moduleNameMapper: pathsToModuleNameMapper(paths, { prefix: '<rootDir>/' }),
+  moduleNameMapper: {
+    ...pathsToModuleNameMapper(paths, { prefix: '<rootDir>/' }),
+    // Generated Prisma files import each other with a .js ending; Jest runs the .ts sources.
+    '^(\\.{1,2}/.*)\\.js$': '$1',
+  },
   collectCoverageFrom: [
-    'src/**/*.(t|j)s',
-    'libs/**/*.(t|j)s',
-    'apps/**/*.(t|j)s',
+    'src/**/*.ts',
+    '!src/generated/**',
+    '!src/main.ts',
+    '!src/**/*.module.ts',
+    '!src/**/dto/**',
+    '!src/**/*.spec.ts',
   ],
   coverageDirectory: './coverage',
   testEnvironment: 'node',
