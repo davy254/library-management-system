@@ -1,5 +1,8 @@
-![CI](https://github.com/davy254/library-management-system/actions/workflows/ci.yml/badge.svg)
 # Library Management System
+
+# Library Management System
+
+![CI](https://github.com/davy254/library-management-system/actions/workflows/ci.yml/badge.svg)
 
 A full-stack library system: patrons browse the catalog, keep a reading list, request books, book study spaces and pay late fines with M-Pesa; librarians approve requests, record returns and manage bookings.
 
@@ -19,6 +22,7 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 - [Frontend (client)](#frontend-client)
   - [Routes](#routes) · [Folder structure](#folder-structure) · [Components](#components) · [Catalog](#catalog) · [Reading list, authentication and booking](#reading-list-authentication-and-booking) · [Admin pages](#admin-pages-stretch) · [Paying fines in the UI](#paying-fines-in-the-ui-stretch) · [Reviews and ratings](#reviews-and-ratings-advanced-feature)
 - [Testing](#testing)
+- [Deployment](#deployment)
 - [Known limitations](#known-limitations)
 
 ## Project structure
@@ -26,6 +30,10 @@ A full-stack library system: patrons browse the catalog, keep a reading list, re
 ```
 library-management-system/
 ├── README.md
+├── DEPLOYMENT.md                   hosting setup and issues resolved
+├── .github/
+│   ├── workflows/ci.yml            tests and builds on every push
+│   └── pull_request_template.md
 ├── docs/
 │   └── postman_collection.json     requests for every endpoint
 ├── api/                            NestJS API
@@ -35,17 +43,23 @@ library-management-system/
 │   │   ├── migrations/             recorded database changes
 │   │   └── seed.ts                 genres, books and spaces
 │   ├── prisma7.config.ts           Prisma CLI configuration (reads DATABASE_URL)
+│   ├── test/                       end-to-end tests and shared test helpers
+│   │   ├── helpers/                Prisma mock, frozen clock, e2e app builder
+│   │   └── *.e2e-spec.ts           auth, roles, bookings, borrow and review flow, health
 │   └── src/
-│       ├── main.ts                 validation pipe and CORS
+│       ├── main.ts                 starts the server
+│       ├── app.setup.ts            validation pipe and CORS, shared with the tests
 │       ├── auth/                   register, login, JWT strategy, guards, roles
 │       ├── users/                  profile
 │       ├── genres/                 genre CRUD
 │       ├── books/                  book CRUD, search, filtering, pagination
 │       ├── borrow-requests/        requests, admin routes, fine calculator
 │       ├── bookings/               spaces, bookings, booking rules
+│       ├── reviews/                reviews and ratings
 │       ├── fine-payments/          M-Pesa payments and admin list
 │       ├── prisma/                 PrismaService and PrismaModule
 │       └── generated/prisma/       generated Prisma client (not committed)
+│   (unit tests, `*.spec.ts`, sit next to the code they test)
 └── client/                         React + Vite app
     ├── .env                        VITE_API_URL
     └── src/                        see "Folder structure" under Frontend
@@ -53,7 +67,8 @@ library-management-system/
 
 ## Getting started
 
-**Prerequisites:** Node.js and npm, a PostgreSQL database (this project uses Supabase), and optionally Postman for the API and a tunnel such as ngrok for testing payments.
+**Prerequisites:** Node.js 24.9 or newer (the API is built on Nest 12, which ships as ES modules and needs it, and the tests need it too), npm, a PostgreSQL database (this project uses Supabase), and optionally Postman for the API and a tunnel such as ngrok for testing payments.
+
 
 ### Run the API
 
@@ -211,6 +226,7 @@ Public routes need no token. Routes marked **Librarian** need an `Authorization:
 | POST | `/books/:bookId/reviews` | Logged in | Review a book you have returned (one per book) |
 | PATCH | `/reviews/:id` | Author | Edit your review |
 | DELETE | `/reviews/:id` | Author or librarian | Delete a review |
+| GET | `/health` | Public | Liveness check for the hosting platform. Answers `{"status":"ok"}` and never queries the database |
 
 `GET /books` and `GET /books/:id` also return `ratingAverage` and `ratingCount` for each book.
 
@@ -534,7 +550,7 @@ The response is `{ data, meta }`. `meta` has `total`, `page`, `limit` and `total
 - **Phone numbers are masked for librarians.** The admin route returns numbers such as `2547***678`; full numbers never leave the server.
 - **Secrets.** Keep all `MPESA_*` values out of git and out of logs. Do not paste them into chat or issue trackers.
 
-### Testing
+### Trying a payment
 
 1. Create a returned borrow request with a fine (approve it, then return it after the due date).
 2. Log in as that patron and copy the JWT.
@@ -602,7 +618,7 @@ React + Vite single-page app. Patrons browse and search the catalog, keep a read
 
 Setup steps are in [Getting started](#run-the-client). The API address is read from `VITE_API_URL` in `client/.env`.
 
-The API must allow cross-origin requests (`app.enableCors()` in `api/src/main.ts`), because the client and API run on different ports.
+The API must allow cross-origin requests (`app.enableCors()` in `api/src/app.setup.ts`), because the client and API run on different origins.
 
 ### Routes
 
@@ -914,17 +930,98 @@ The fine is marked paid only after Safaricom confirms the payment, so a cancelle
 
 ## Testing
 
+The API has two layers of automated tests, both run by Jest. Neither needs a database, a network connection or any secrets, because Prisma is replaced by a mock (and M-Pesa by a pair of stubs in the end-to-end layer).
+
 ```bash
 cd api
-npm test
+npm test            # unit tests, 231 tests in 10 suites
+npm run test:e2e    # end-to-end tests, 221 tests in 6 suites
+npm run test:cov    # unit tests with a coverage report
 ```
+
+Node 24.9 or newer is required. Nest 12 ships as ES modules, which Jest can only load on those versions.
+
+| Layer | What it does | Why |
+|---|---|---|
+| Unit tests (`src/**/*.spec.ts`) | Call one service, guard or function directly with a mocked Prisma | Pin down each business rule, including the exact boundaries |
+| End-to-end tests (`test/*.e2e-spec.ts`) | Send real HTTP requests through the whole application: routes, guards, validation, JWT. Only Prisma and M-Pesa are replaced | Catch wiring mistakes, such as a missing guard or a validation rule that is not switched on |
+| CI (`.github/workflows/ci.yml`) | Runs both layers and both builds on Node 24 on every push | Nothing reaches `main` without a green run |
+| Manual | Postman collection, concurrent requests, the Daraja sandbox | Things a mock cannot prove |
+
+### Unit tests
 
 | Test file | Covers |
 |---|---|
-| `src/borrow-requests/fine-calculator.spec.ts` | On-time returns, boundary cases (exactly on time, 1 ms late, exactly one day late, one day and an hour late), larger delays, rate scaling, invalid input |
-| `src/bookings/booking-rules.spec.ts` | Overlap detection (including back-to-back), opening hours in library time, duration limits, midnight crossing, day ranges |
+| `auth/roles.guard.spec.ts` | Role checks: allowed, forbidden, missing user, routes with no role requirement |
+| `auth/auth.service.spec.ts` | Registration (hashed passwords, duplicate emails, role forced to patron) and login (same error for unknown email and wrong password) |
+| `borrow-requests/fine-calculator.spec.ts` | On-time returns, boundary cases (exactly on time, 1 ms late, exactly one day late, one day and an hour late), larger delays, rate scaling, invalid input |
+| `borrow-requests/borrow-requests.service.spec.ts` | Status transitions, stock limit on approval, fines on return, duplicate requests, concurrent changes |
+| `bookings/booking-rules.spec.ts` | Opening hours in library time, duration limits, midnight crossing, day ranges, advance booking window |
+| `bookings/bookings.service.spec.ts` | Overlap detection (including back-to-back slots), validation, who may cancel |
+| `reviews/reviews.service.spec.ts` | Review eligibility, one review per book, ownership, moderation, rating maths |
+| `fine-payments/fine-payments.service.spec.ts` | Starting a payment, the M-Pesa callback, amount checks, replays, late successes, masked phone numbers |
+| `fine-payments/fine-payments.controller.spec.ts` | The callback secret: wrong, prefix-only, different length and unset secrets are all refused |
+| `app.controller.spec.ts` | The greeting and the health response |
 
-The endpoints are exercised end to end with the Postman collection (`docs/postman_collection.json`). To check that the client compiles, run `npm run build` inside `client`.
+Shared helpers live in `api/test/helpers/`: `prisma-mock.ts` (a stand-in for `PrismaService` that also supports interactive transactions) and `clock.ts` (freezes the date so time-based rules behave the same on every run).
+
+### End-to-end tests
+
+| Test file | Covers |
+|---|---|
+| `app.e2e-spec.ts` | The app starts with its real modules and no database; the protected root route |
+| `auth.e2e-spec.ts` | Registration and login validation, the login rate limit (the sixth attempt in a minute gets `429`), expired, forged and unsigned tokens, and a patron editing their own token to claim the librarian role |
+| `roles.e2e-spec.ts` | A table listing every route and who may call it. Each route is called as a visitor, a patron and a librarian. A completeness test reads the app's real controllers and fails if a route exists that is not in the table, so a new route cannot ship without someone deciding who may call it |
+| `bookings.e2e-spec.ts` | Overlapping, back-to-back and cross-day bookings, booking rule violations, cancel permissions, and releasing a cancelled slot |
+| `borrow-review.e2e-spec.ts` | The advanced feature end to end: request, approve, return, then review. Covers the stock limit, fines from a moving clock, who may review, duplicates, ownership and librarian moderation |
+| `health.e2e-spec.ts` | `GET /health` needs no login and makes no database calls |
+
+The e2e tests also check that the server owns the sensitive fields: the user, status and amounts come from the token and the database, never from the request body.
+
+### Coverage
+
+Run `npm run test:cov` for the full report. The files that carry the highest risk (security checks, money and booking rules) are fully covered by the unit tests:
+
+| File | Lines covered |
+|---|---|
+| `auth/auth.service.ts`, `auth/roles.guard.ts`, `auth/jwt-auth.guard.ts` | 100% |
+| `bookings/booking-rules.ts`, `bookings/bookings.service.ts` | 100% |
+| `borrow-requests/fine-calculator.ts`, `borrow-policy.ts`, `borrow-requests.service.ts` | 100% |
+| `fine-payments/fine-payments.service.ts` | 100% |
+| `reviews/reviews.service.ts` | 100% |
+
+The overall figure is lower (about 59% from the unit tests alone) because plain CRUD code, the M-Pesa HTTP client and connection setup are not unit tested. The end-to-end suites exercise the routes of those services, but they are not part of the coverage report. A single overall number says little, so the table above names the files that matter.
+
+### Bugs the tests found
+
+Writing the fine payment tests exposed two real bugs in `fine-payments.service.ts`, which were fixed together with the tests that pin them down:
+
+- A successful payment was marked `FAILED` when Safaricom's callback omitted the `Amount` field. The missing value became `NaN`, which failed the amount check.
+- A success callback that arrived after a payment had already been marked `FAILED` was thrown away, so a patron could be charged while the fine stayed unpaid. A late success is now recorded. A payment rejected for a wrong amount is never overturned.
+
+### Checked manually
+
+These need a real database or real network, so they are not automated:
+
+- **Two requests at the same moment.** The row lock in the booking and approval transactions was checked with two concurrent `curl` calls against Postgres. A mock has no locks, so the automated tests only prove that the service asks for the lock.
+- **Fine payments.** The STK Push and callback flow was tested against the Daraja sandbox (see [Trying a payment](#trying-a-payment)).
+- **Every endpoint.** `docs/postman_collection.json` has a request for each route, including the failure cases.
+- **The client.** `npm run build` inside `client` checks that it compiles. There are no automated client tests.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push. The API job installs dependencies, generates the Prisma client, then runs the unit tests, the end-to-end tests and the build. The client job runs the build. The `main` branch requires a pull request with both checks passing.
+
+
+## Deployment
+
+| Part | Host | URL |
+|---|---|---|
+| API | Render web service | https://library-management-system-4l4k.onrender.com |
+| Client | Render static site | https://library-management-system-frontend-l5xa.onrender.com/ |
+| Database | Supabase PostgreSQL | |
+
+Pushes to `main` redeploy both services after CI passes. The API uses `GET /health` as its health check. Build commands, environment variables, the migration step and the issues met while deploying are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Known limitations
 
@@ -938,3 +1035,9 @@ The endpoints are exercised end to end with the Postman collection (`docs/postma
 - The database connection currently sets `ssl: { rejectUnauthorized: false }`, which skips certificate verification. Acceptable while learning; a production deployment should verify the certificate.
 - Only patrons with a returned loan can review a book, so a brand-new catalog has no reviews until loans are returned. There is no "report this review" flow; librarians moderate by deleting.
 - The "Top rated" sort orders only the books already loaded in the catalog, not the whole database.
+- A login token stays valid until it expires (one hour), even if the account is deleted or its role changes, because the role is read from the token rather than the database.
+- CORS allows every origin (`app.enableCors()`). Restricting it to the client's address would be a sensible hardening step.
+- The M-Pesa callback secret is part of the URL, so it can appear in hosting logs. Rotate it if logs are shared.
+- The automated tests replace Prisma with a mock, so they do not check the SQL, the migrations or the row locks. Those are covered by the manual checks listed under [Testing](#testing). The API's response shapes for fields hidden by `select` (for example that reviews never show email addresses) are checked by hand, not by the e2e tests.
+- Unit tests cover the services that carry the main risks. The books, genres and users services, the M-Pesa HTTP client and the whole client have no automated tests.
+- Free hosting instances sleep when idle, so the first request after a quiet period can take close to a minute, and a payment callback can arrive while the API is waking up.
